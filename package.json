@@ -1,28 +1,25 @@
 {
-  "name": "spa-unal",
+  "name": "kroma-landing",
   "private": true,
-  "version": "2.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "pages:dev": "npm run build && wrangler pages dev dist"
+    "pages:dev": "npm run build && wrangler pages dev dist --kv CONTENT --r2 MEDIA"
   },
   "dependencies": {
-    "firebase": "^10.14.1",
-    "lucide-react": "^0.453.0",
-    "papaparse": "^5.4.1",
-    "pdfjs-dist": "3.11.174",
+    "@fontsource/montserrat": "^5.3.0",
+    "@fontsource/yellowtail": "^5.3.0",
+    "framer-motion": "^11.11.17",
+    "lucide-react": "^0.460.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-markdown": "^9.0.1",
-    "remark-gfm": "^4.0.0",
-    "xlsx": "^0.18.5"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.2",
-    "wrangler": "^3.78.0"
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11",
+    "wrangler": "^4.169.0"
   }
 }

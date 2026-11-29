@@ -1,0 +1,63 @@
+/* ---------- Editor visual: solo se aplica con body.modo-edicion ---------- */
+body.modo-edicion { padding-top: 56px; }
+body.modo-edicion #contenido { padding-bottom: 80px; }
+
+/* Texto editable */
+.modo-edicion [data-ed] { cursor: text; outline: 2px dashed transparent; outline-offset: 3px; border-radius: 6px; transition: outline-color .12s, background-color .12s; min-width: .6em; display: inline-block; }
+.modo-edicion p[data-ed], .modo-edicion h2[data-ed], .modo-edicion h3[data-ed], .modo-edicion strong[data-ed], .modo-edicion b[data-ed] { display: block; }
+.modo-edicion [data-ed]:hover { outline-color: rgba(42, 176, 230, .9); }
+.modo-edicion [data-ed]:focus { outline: 2px solid #2AB0E6; background-color: rgba(42, 176, 230, .1); }
+.modo-edicion [data-ed]:empty::before { content: attr(data-ph); opacity: .45; font-weight: 500; font-style: italic; }
+.modo-edicion .linea { overflow: visible; }
+
+/* Contenedores que alojan controles flotantes */
+.modo-edicion [data-item], .modo-edicion .hero-arco, .modo-edicion .nos-foto, .modo-edicion .ev-portada, .modo-edicion .prod-arte, .modo-edicion .libre-media, .modo-edicion .vid-marco { position: relative; }
+.modo-edicion .libre-media { min-height: 140px; border: 2px dashed rgba(15, 15, 15, .25); border-radius: 20px; }
+.modo-edicion .hero-sello span, .modo-edicion .hero-sello [data-ed] { pointer-events: auto; }
+
+/* Barras flotantes */
+.ed-barra-item, .ed-barra-sec { font-family: 'Montserrat', system-ui, sans-serif; background: #0F0F0F; color: #fff; border-radius: 999px; display: flex; align-items: center; gap: 2px; padding: 3px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); z-index: 40; }
+.ed-barra-item button, .ed-barra-sec button { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.ed-barra-item button:hover:not(:disabled), .ed-barra-sec button:hover:not(:disabled) { background: #CA2F79; }
+.ed-barra-item button:disabled, .ed-barra-sec button:disabled { opacity: .3; cursor: not-allowed; }
+.ed-barra-item .ed-rojo:hover, .ed-barra-sec .ed-rojo:hover { background: #B3123F !important; }
+.ed-barra-item { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity .12s; }
+[data-item]:hover > .ed-barra-item, .ed-barra-item:focus-within { opacity: 1; }
+.ed-seccion { position: relative; }
+.ed-barra-sec { position: absolute; top: -18px; right: 16px; opacity: 0; transition: opacity .12s; padding: 3px 6px 3px 12px; }
+.ed-seccion:hover > .ed-barra-sec, .ed-barra-sec:focus-within { opacity: 1; }
+.ed-seccion:hover { outline: 2px dashed rgba(42, 176, 230, .7); outline-offset: -2px; }
+.ed-nombre { font-size: .72rem; font-weight: 700; white-space: nowrap; margin-right: 4px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.ed-oculta > :not(.ed-barra-sec) { opacity: .35; filter: grayscale(1); }
+@media (hover: none) { .ed-barra-item, .ed-barra-sec { opacity: 1; } .ed-nombre { display: none; } }
+
+/* Botones de añadir y cambiar medio */
+.ed-agregar { font-family: 'Montserrat', system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border: 2px dashed currentColor; border-radius: 18px; background: rgba(255, 255, 255, .55); color: #0F0F0F; font-weight: 700; font-size: .85rem; cursor: pointer; align-self: start; min-height: 44px; }
+.ed-agregar:hover { background: #fff; border-style: solid; }
+.ed-medio { position: absolute; top: 8px; left: 8px; z-index: 35; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: #0F0F0F; color: #fff; font: 700 .75rem 'Montserrat', system-ui, sans-serif; cursor: pointer; opacity: .9; box-shadow: 0 3px 10px rgba(0, 0, 0, .3); }
+.ed-medio:hover { background: #CA2F79; opacity: 1; }
+.ed-aviso { margin: 12px 0 0; font-size: .85rem; font-weight: 600; text-align: center; }
+.ed-aviso button { border: 0; background: none; padding: 0; font: inherit; font-weight: 800; color: #CA2F79; text-decoration: underline; cursor: pointer; }
+
+/* El logo del pie y la navegación no deben distraer al editar */
+.modo-edicion .nav-links a, .modo-edicion .nav-logo { pointer-events: none; }
+
+/* Con el inspector abierto la página se estrecha para que lo editado siga a la vista */
+@media (min-width: 701px) { body.modo-edicion.con-inspector { padding-right: 380px; } }
+@media (max-width: 700px) { body.modo-edicion.con-inspector { padding-bottom: 62vh; } }
+.modo-edicion .hero-arco .ed-medio { top: auto; bottom: 16px; left: 50%; transform: translateX(-50%); }
+
+/* Marco de medios: encuadre y tamaño */
+.ed-marco { position: relative; }
+.ed-redim { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; background: #2AB0E6; border-top-left-radius: 10px; cursor: nwse-resize; z-index: 38; opacity: 0; transition: opacity .12s; touch-action: none; }
+.ed-marco:hover > .ed-redim, .ed-enc-on > .ed-redim { opacity: .95; }
+@media (hover: none) { .ed-redim { opacity: .95; } }
+.ed-enc { position: absolute; inset: 0; z-index: 30; cursor: grab; touch-action: none; outline: 3px solid #2AB0E6; outline-offset: -3px; }
+.ed-enc:active { cursor: grabbing; }
+.ed-marco-bar { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 39; display: flex; align-items: center; gap: 4px; padding: 3px; background: #0F0F0F; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.3); max-width: calc(100% - 16px); font: 700 .72rem 'Montserrat', system-ui, sans-serif; opacity: 0; transition: opacity .12s; }
+.ed-marco:hover > .ed-marco-bar, .ed-enc-on > .ed-marco-bar, .ed-marco-bar:focus-within { opacity: 1; }
+@media (hover: none) { .ed-marco-bar { opacity: 1; } }
+.ed-marco-bar button { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 999px; background: transparent; color: #fff; padding: 5px 9px; font: inherit; cursor: pointer; white-space: nowrap; }
+.ed-marco-bar button:hover, .ed-marco-bar button.on { background: #CA2F79; }
+.ed-marco-bar input[type=range] { width: 90px; accent-color: #2AB0E6; }
+.modo-edicion .ed-marco .ed-medio { top: 8px; left: 8px; bottom: auto; transform: none; }
