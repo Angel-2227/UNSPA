@@ -46,9 +46,9 @@ function Card({ sem, sub, e, isOpen, toggle, edit }) {
           return (
             <div className="gn-comp-row" key={c.id}>
               <input className="gn-in gn-in-name" value={c.name} placeholder="Nombre" onChange={ev => setC(c.id, x => { x.name = ev.target.value; })} />
-              <div className="gn-weight-wrap"><input className="gn-in gn-in-weight" type="number" min="0" max="100" step="1" value={c.weight} onChange={ev => setC(c.id, x => { x.weight = Math.min(100, Math.max(0, +ev.target.value || 0)); })} /><span className="gn-pct">%</span></div>
-              <input className={'gn-in gn-in-grade ' + (filled ? gClass(val) : '')} type="number" min="0" max="5" step="0.01" placeholder="—" value={filled ? c.grade : ''} onChange={ev => setC(c.id, x => { x.grade = ev.target.value === '' ? null : Math.min(5, Math.max(0, +ev.target.value)); })} />
-              <span className="gn-contrib">{filled ? ((val * c.weight) / 100).toFixed(3) : '—'}</span>
+              <div className="gn-weight-wrap" data-l="Peso"><input className="gn-in gn-in-weight" type="number" min="0" max="100" step="1" value={c.weight} onChange={ev => setC(c.id, x => { x.weight = Math.min(100, Math.max(0, +ev.target.value || 0)); })} /><span className="gn-pct">%</span></div>
+              <div className="gn-grade-wrap" data-l="Nota"><input className={'gn-in gn-in-grade ' + (filled ? gClass(val) : '')} type="number" min="0" max="5" step="0.01" placeholder="—" value={filled ? c.grade : ''} onChange={ev => setC(c.id, x => { x.grade = ev.target.value === '' ? null : Math.min(5, Math.max(0, +ev.target.value)); })} /></div>
+              <span className="gn-contrib" data-l="Aporte">{filled ? ((val * c.weight) / 100).toFixed(3) : '—'}</span>
               <button className="gn-del-comp" title="Eliminar corte" onClick={() => e.components.length > 1 ? edit(sem, k, x => { x.components = x.components.filter(z => z.id !== c.id); }) : toast('Debe haber al menos 1 corte.', 'error')}><X /></button>
             </div>
           );

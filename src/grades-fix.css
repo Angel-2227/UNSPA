@@ -1,0 +1,69 @@
+/* ============================================================
+   NOTAS — filas de cortes legibles (PC y celular)
+   Va DESPUÉS de design.css (ver main.jsx). No toca otros módulos.
+   ============================================================ */
+
+/* Etiquetas pequeñas (solo se ven en la versión compacta/móvil) */
+.gn-weight-wrap::before,
+.gn-grade-wrap::before,
+.gn-contrib::before { display: none; }
+
+.gn-grade-wrap { min-width: 0; }
+.gn-in-weight { width: 60px; min-width: 0; }
+.gn-in-name { text-overflow: ellipsis; }
+
+/* ── PC: la tarjeta abierta ocupa toda la fila para tener espacio ── */
+.gn-card:has(.gn-card-body.open) { grid-column: 1 / -1; }
+
+.gn-comps-header,
+.gn-comp-row,
+.gn-totals-row {
+  grid-template-columns: minmax(140px, 1fr) 92px 100px 76px 32px;
+}
+
+/* Que el nombre largo de la materia no se corte tanto */
+.gn-card:has(.gn-card-body.open) .gn-sub-name { max-width: none; white-space: normal; }
+
+/* ── Tablet / celular: cada corte en 2 líneas ──
+   Línea 1: nombre (ancho completo) + botón eliminar
+   Línea 2: Peso · Nota · Aporte con su etiqueta            */
+@media (max-width: 760px) {
+  .gn-comps-header { display: none; }
+
+  .gn-comp-row {
+    grid-template-columns: 1fr 1fr 1fr 32px;
+    grid-template-areas:
+      "name  name  name  del"
+      "peso  nota  aporte .";
+    gap: 6px 8px;
+    padding: 8px 4px;
+    align-items: end;
+  }
+  .gn-comp-row > .gn-in-name     { grid-area: name; font-size: .9rem; padding: 6px 8px; }
+  .gn-comp-row > .gn-del-comp    { grid-area: del; }
+  .gn-comp-row > .gn-weight-wrap { grid-area: peso; }
+  .gn-comp-row > .gn-grade-wrap  { grid-area: nota; }
+  .gn-comp-row > .gn-contrib     { grid-area: aporte; }
+
+  .gn-weight-wrap, .gn-grade-wrap, .gn-contrib {
+    display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0;
+  }
+  .gn-weight-wrap { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .gn-weight-wrap::before,
+  .gn-grade-wrap::before,
+  .gn-contrib::before {
+    display: block; content: attr(data-l);
+    font-size: .62rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .04em; color: var(--text-secondary);
+  }
+  .gn-weight-wrap::before { flex: 0 0 100%; }
+  .gn-weight-wrap .gn-in-weight { flex: 1 1 0; width: auto; }
+  .gn-in-weight, .gn-in-grade { padding: 6px 6px; font-size: .9rem; }
+  .gn-contrib { text-align: left; font-size: .9rem; padding-bottom: 6px; }
+
+  /* Total: etiqueta · % · promedio */
+  .gn-totals-row { grid-template-columns: auto 1fr auto; }
+  .gn-totals-row > span:nth-child(3),
+  .gn-totals-row > span:nth-child(5) { display: none; }
+  .gn-totals-row > .gn-totals-weight { justify-content: flex-start; }
+}
