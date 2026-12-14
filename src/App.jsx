@@ -2,7 +2,7 @@ import { Component, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   LayoutDashboard, ClipboardList, Network, Library, CalendarDays, ListChecks, Sparkles, Settings as Cog,
-  Sun, Moon, LogOut, MoreHorizontal, GraduationCap, Lock, TriangleAlert, Download, BarChart3
+  Sun, Moon, LogOut, MoreHorizontal, GraduationCap, Lock, TriangleAlert, Download, BarChart3, FolderOpen
 } from 'lucide-react';
 import { auth, provider } from './firebase';
 import { useUserData } from './useUserData';
@@ -12,6 +12,7 @@ import Chat from './components/Chat.jsx';
 import Bank from './components/Bank.jsx';
 import Horarios from './components/Horarios.jsx';
 import Malla from './components/Malla.jsx';
+import LibraryView from './components/Library.jsx';
 import Tasks from './components/Tasks.jsx';
 import Settings from './components/Settings.jsx';
 import { ClassAlerts } from './components/NextClass.jsx';
@@ -78,6 +79,7 @@ const NAV = [
   { id: 'grades', label: 'Notas', short: 'Notas', icon: ClipboardList, group: 'Académico' },
   { id: 'malla', label: 'Malla curricular', short: 'Malla', icon: Network, group: 'Académico' },
   { id: 'subjects', label: 'Banco de materias', short: 'Materias', icon: Library, group: 'Académico' },
+  { id: 'library', label: 'Biblioteca', short: 'Biblioteca', icon: FolderOpen, group: 'Académico' },
   { id: 'schedule', label: 'Horarios', short: 'Horarios', icon: CalendarDays, group: 'Organización' },
   { id: 'tasks', label: 'Tareas', short: 'Tareas', icon: ListChecks, group: 'Organización' },
   { id: 'assistant', label: 'Asistente IA', short: 'Asistente', icon: Sparkles, group: 'Asistente' },
@@ -175,6 +177,7 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
             {view === 'schedule' && <Horarios data={shared} update={sharedUpdate} />}
             {view === 'malla' && <Malla key={act} data={data} update={update} user={user} dbl={dbl} />}
             {view === 'grades' && <Grades key={act} data={data} update={update} />}
+            {view === 'library' && <LibraryView root={root} user={user} />}
             {view === 'tasks' && <Tasks data={shared} update={sharedUpdate} />}
             {view === 'assistant' && <Chat data={root} msgs={chat} setMsgs={setChat} />}
             {view === 'config' && <Settings key={act} data={data} update={update} user={user} discard={discard} dbl={dbl} theme={theme} toggleTheme={toggleTheme} logout={logout} />}

@@ -10,6 +10,7 @@ import './responsive.css';
 import './design.css'; // capa final de diseño: layout, iconos, componentes (mantiene tipografía y paleta)
 import './grades-fix.css'; // cortes de notas: nombre legible en PC y celular
 import './rooms.css'; // salón/edificio y aviso de próxima clase
+import './library.css'; // biblioteca de trabajos (Drive)
 
 document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'light');
 createRoot(document.getElementById('root')).render(<App />);
