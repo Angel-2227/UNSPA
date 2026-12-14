@@ -3,6 +3,14 @@ import { getFirestore } from 'firebase/firestore';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { norm } from './plan';
 
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+
+export async function ensureCronoAdmin() {
+  await ensureCronoAuth();
+  if (cauth.currentUser && !cauth.currentUser.isAnonymous) return;
+  await signInWithPopup(cauth, new GoogleAuthProvider()); // elige juanrubio2277@gmail.com
+}
+
 // El cronograma vive en OTRO proyecto de Firebase (cronogramas-general-unal), con login anónimo.
 // Se inicializa como una segunda app para no mezclarlo con la sesión de Google de la SPA.
 const cfg = {
