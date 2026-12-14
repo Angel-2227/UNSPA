@@ -1,15 +1,7 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getAuth, signInAnonymously, onAuthStateChanged, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { norm } from './plan';
-
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
-
-export async function ensureCronoAdmin() {
-  await ensureCronoAuth();
-  if (cauth.currentUser && !cauth.currentUser.isAnonymous) return;
-  await signInWithPopup(cauth, new GoogleAuthProvider()); // elige juanrubio2277@gmail.com
-}
 
 // El cronograma vive en OTRO proyecto de Firebase (cronogramas-general-unal), con login anónimo.
 // Se inicializa como una segunda app para no mezclarlo con la sesión de Google de la SPA.
@@ -33,6 +25,14 @@ export function ensureCronoAuth() {
     signInAnonymously(cauth).catch(e => { pending = null; rej(e); });
   });
   return pending;
+}
+
+// Las reglas de Firestore solo permiten escribir a la cuenta de Google autorizada (juanrubio2277@gmail.com).
+// Para guardar/borrar se cambia la sesión anónima por el login de Google; las lecturas siguen funcionando igual.
+export async function ensureCronoAdmin() {
+  await ensureCronoAuth();
+  if (cauth.currentUser && !cauth.currentUser.isAnonymous) return;
+  await signInWithPopup(cauth, new GoogleAuthProvider());
 }
 
 export const slugify = t => t.toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-+|-+$)/g, '') || 'x';

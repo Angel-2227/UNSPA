@@ -3,7 +3,7 @@ import { GraduationCap, Folder, X, CalendarDays, Download, Search, ChevronDown, 
 import { PageHeader, Empty, toast } from '../ui.jsx';
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
 import Modal from './Modal';
-import { cdb, ensureCronoAuth, slugify, parseArchivo, categoriaDe, CAT_NAMES } from '../lib/cronogramas';
+import { cdb, ensureCronoAuth, ensureCronoAdmin, slugify, parseArchivo, categoriaDe, CAT_NAMES } from '../lib/cronogramas';
 import { applyHorarios } from '../lib/schedule';
 import { norm } from '../lib/plan';
 
@@ -112,6 +112,7 @@ export default function Cronogramas({ data, update, goSchedule }) {
   async function delCarrera(c) {
     if (!confirm(`¿Eliminar la carrera "${c.nombre}" y todos sus semestres? Esta acción no se puede deshacer.`)) return;
     try {
+      await ensureCronoAdmin();
       const ss = await getDocs(collection(cdb, 'carreras', c.id, 'semestres'));
       await Promise.all(ss.docs.map(d => deleteDoc(d.ref)));
       await deleteDoc(doc(cdb, 'carreras', c.id)); loadCarreras();
@@ -119,18 +120,19 @@ export default function Cronogramas({ data, update, goSchedule }) {
   }
   async function delSem(s) {
     if (!confirm(`¿Eliminar el semestre "${s.nombre || s.id}"? Esta acción no se puede deshacer.`)) return;
-    try { await deleteDoc(doc(cdb, 'carreras', carrera.id, 'semestres', s.id)); loadSemestres(carrera.id); } catch (e) { toast('No se pudo eliminar: ' + errText(e), 'error'); }
+    try { await ensureCronoAdmin(); await deleteDoc(doc(cdb, 'carreras', carrera.id, 'semestres', s.id)); loadSemestres(carrera.id); } catch (e) { toast('No se pudo eliminar: ' + errText(e), 'error'); }
   }
   async function saveCarrera() {
     const n = name.trim();
     if (!n) return setMsg({ t: 'Escribe un nombre.', k: 'error' });
-    try { await setDoc(doc(cdb, 'carreras', slugify(n)), { nombre: n, creadoEn: serverTimestamp() }, { merge: true }); setMCarrera(false); loadCarreras(); }
+    try { await ensureCronoAdmin(); await setDoc(doc(cdb, 'carreras', slugify(n)), { nombre: n, creadoEn: serverTimestamp() }, { merge: true }); setMCarrera(false); loadCarreras(); }
     catch (e) { setMsg({ t: 'Error al guardar: ' + e.message, k: 'error' }); }
   }
   async function saveSem() {
     const n = name.trim();
     if (!n) return setMsg({ t: 'Escribe un nombre para el semestre (ej: 2026-2).', k: 'error' });
     if (!file) return setMsg({ t: 'Selecciona un archivo .csv o .xlsx.', k: 'error' });
+    try { await ensureCronoAdmin(); } catch (e) { return setMsg({ t: 'Necesitas iniciar sesión con Google (cuenta autorizada): ' + (e.code || e.message), k: 'error' }); }
     setMsg({ t: 'Leyendo y procesando el archivo...', k: 'loading' });
     try {
       const ms = await parseArchivo(file);
