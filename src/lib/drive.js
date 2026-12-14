@@ -72,8 +72,8 @@ export function requestToken({ prompt = '', hint } = {}) {
 }
 
 // Conecta (toque del usuario) y devuelve los datos de la cuenta
-export async function connectDrive({ chooseAccount = true } = {}) {
-  await requestToken({ prompt: chooseAccount ? 'select_account' : '', hint: chooseAccount ? undefined : session?.email });
+export async function connectDrive({ chooseAccount = true, hint } = {}) {
+  await requestToken({ prompt: chooseAccount ? 'select_account' : '', hint: chooseAccount ? undefined : (hint || session?.email) });
   const a = await getAbout();
   session = { email: a.user?.emailAddress || '', name: a.user?.displayName || '', photo: a.user?.photoLink || '', quota: a.storageQuota || null };
   return session;
@@ -133,3 +133,125 @@ export const createFolder = (name, parentId, appProperties = {}) => driveApi('/f
   method: 'POST', query: { fields: 'id,name,webViewLink' },
   json: { name, mimeType: FOLDER_MIME, parents: parentId ? [parentId] : undefined, appProperties: { unspa: '1', ...appProperties } }
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Etapa 2: subida, descarga y papelera
+// ─────────────────────────────────────────────────────────────────────────────
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const FILE_FIELDS = 'id,name,mimeType,size,webViewLink,appProperties';
+export const fileUrl = (id, email) => `https://drive.google.com/file/d/${id}/view${email ? `?authuser=${encodeURIComponent(email)}` : ''}`;
+export const previewUrl = (id, email) => `https://drive.google.com/file/d/${id}/preview${email ? `?authuser=${encodeURIComponent(email)}` : ''}`;
+export const downloadUrl = (id, email) => `https://drive.google.com/uc?id=${id}&export=download${email ? `&authuser=${encodeURIComponent(email)}` : ''}`;
+
+// Garantiza un token vigente. Llamar lo PRIMERO dentro de un toque del usuario (puede abrir popup).
+export async function ensureToken(hint) {
+  if (!isConnected()) {
+    if (!everConnected && !hint) throw new DriveError('Conecta Drive primero.', 401, 'not_connected');
+    await requestToken({ hint: hint || session?.email });
+  }
+  return token;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const aborted = () => new DriveError('Subida cancelada.', 0, 'aborted');
+
+// XMLHttpRequest para tener progreso de subida (fetch no lo da)
+function xhr(method, url, { headers = {}, body = null, onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(aborted());
+    const x = new XMLHttpRequest();
+    x.open(method, url);
+    Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+    if (onProgress && x.upload) x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded);
+    x.onload = () => resolve({ status: x.status, text: x.responseText, header: n => x.getResponseHeader(n) });
+    x.onerror = () => reject(new DriveError('Se cortó la conexión durante la subida.', 0, 'network'));
+    x.ontimeout = x.onerror;
+    x.onabort = () => reject(aborted());
+    signal?.addEventListener('abort', () => x.abort(), { once: true });
+    x.send(body);
+  });
+}
+const parseJson = t => { try { return JSON.parse(t); } catch { return null; } };
+const errFromXhr = r => {
+  const e = parseJson(r.text)?.error, reason = e?.errors?.[0]?.reason || e?.status || '';
+  let msg = e?.message || `Error de Drive (${r.status})`;
+  if (reason === 'storageQuotaExceeded') msg = 'Tu Google Drive está lleno.';
+  return new DriveError(msg, r.status, reason);
+};
+
+// Archivos pequeños: una sola petición multipart
+async function uploadSimple(file, meta, { onProgress, signal }, retried = false) {
+  await ensureToken();
+  const b = 'unspa' + Math.random().toString(36).slice(2);
+  const body = new Blob([
+    `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${meta.mimeType}\r\n\r\n`,
+    file, `\r\n--${b}--`
+  ]);
+  const r = await xhr('POST', `${UPLOAD}?uploadType=multipart&fields=${FILE_FIELDS}`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${b}` },
+    body, signal, onProgress: l => onProgress?.(Math.min(1, l / body.size))
+  });
+  if (r.status === 401 && !retried) { token = null; return uploadSimple(file, meta, { onProgress, signal }, true); }
+  if (r.status < 200 || r.status >= 300) throw errFromXhr(r);
+  onProgress?.(1);
+  return parseJson(r.text);
+}
+
+// Archivos grandes: subida reanudable por trozos (PSD, AI, RAW…). Si se corta, pregunta hasta dónde llegó y sigue.
+const CHUNK = 8 * 1024 * 1024; // múltiplo de 256 KiB, como pide Drive
+async function uploadResumable(file, meta, { onProgress, signal }) {
+  const res = await authedFetch(`${UPLOAD}?uploadType=resumable&fields=${FILE_FIELDS}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': meta.mimeType, 'X-Upload-Content-Length': String(file.size) },
+    body: JSON.stringify(meta)
+  });
+  if (!res.ok) throw await toError(res);
+  const loc = res.headers.get('Location');
+  if (!loc) throw new DriveError('Drive no devolvió la dirección de subida. Reintenta.', 0, 'no_session_uri');
+
+  let offset = 0, fails = 0;
+  while (offset < file.size) {
+    const end = Math.min(offset + CHUNK, file.size);
+    try {
+      const r = await xhr('PUT', loc, {
+        headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${file.size}` },
+        body: file.slice(offset, end), signal,
+        onProgress: l => onProgress?.((offset + l) / file.size)
+      });
+      if (r.status === 200 || r.status === 201) { onProgress?.(1); return parseJson(r.text); }
+      if (r.status === 308) { const m = /bytes=0-(\d+)/.exec(r.header('Range') || ''); offset = m ? +m[1] + 1 : 0; fails = 0; continue; }
+      if (r.status >= 500 || r.status === 429) throw new DriveError('Drive no respondió.', r.status, 'server');
+      throw errFromXhr(r);
+    } catch (e) {
+      if (e.reason === 'aborted' || (e.status && e.status < 500 && e.status !== 429 && e.reason !== 'network')) throw e;
+      if (++fails > 5) throw new DriveError('No se pudo terminar la subida. Revisa tu conexión y reintenta.', 0, 'network');
+      await sleep(1000 * fails);
+      // ¿hasta dónde llegó Drive?
+      try {
+        const q = await xhr('PUT', loc, { headers: { 'Content-Range': `bytes */${file.size}` }, signal });
+        if (q.status === 200 || q.status === 201) { onProgress?.(1); return parseJson(q.text); }
+        if (q.status === 308) { const m = /bytes=0-(\d+)/.exec(q.header('Range') || ''); offset = m ? +m[1] + 1 : 0; }
+      } catch (e2) { if (e2.reason === 'aborted') throw e2; }
+    }
+  }
+  throw new DriveError('La subida terminó sin confirmación de Drive.', 0, 'no_confirmation');
+}
+
+// Sube un archivo (File o Blob) a una carpeta. onProgress recibe 0..1. Devuelve el archivo de Drive.
+export function uploadFile({ file, name, parentId, appProperties = {}, onProgress, signal }) {
+  const meta = { name: name || file.name, parents: [parentId], mimeType: file.type || 'application/octet-stream', appProperties: { unspa: '1', ...appProperties } };
+  return file.size > 0 && file.size > 5 * 1024 * 1024
+    ? uploadResumable(file, meta, { onProgress, signal })
+    : uploadSimple(file, meta, { onProgress, signal });
+}
+
+// Descarga el contenido (con el token) como Blob
+export async function downloadBlob(id) {
+  const res = await authedFetch(`${API}/files/${encodeURIComponent(id)}?alt=media`);
+  if (!res.ok) throw await toError(res);
+  return res.blob();
+}
+
+// Manda a la papelera de Drive (recuperable 30 días)
+export const trashFile = id => driveApi(`/files/${encodeURIComponent(id)}`, { method: 'PATCH', json: { trashed: true }, query: { fields: 'id' } });
+export const renameFile = (id, name) => driveApi(`/files/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name }, query: { fields: 'id,name' } });

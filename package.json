@@ -10,6 +10,7 @@
     "pages:dev": "npm run build && wrangler pages dev dist"
   },
   "dependencies": {
+    "ag-psd": "^34.2.6",
     "firebase": "^10.14.1",
     "lucide-react": "^0.453.0",
     "papaparse": "^5.4.1",
