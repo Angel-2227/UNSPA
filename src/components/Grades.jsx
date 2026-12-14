@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, Trophy, Star, CircleCheck, TriangleAlert, CircleX, Check, Plus, X, ClipboardList } from 'lucide-react';
+import { FolderOpen, ChevronDown, Trophy, Star, CircleCheck, TriangleAlert, CircleX, Check, Plus, X, ClipboardList } from 'lucide-react';
 import { PageHeader, Empty, toast } from '../ui.jsx';
 import { ensureGrades, subjectAvg, semAvg, overallAvg, missingSems, needed, gClass, gColor, gid, has_, gradeKey } from '../lib/grades';
 
@@ -13,13 +13,18 @@ const chip = (v, l) => v == null ? null
 const f2 = v => (v === null ? '—' : v.toFixed(2));
 
 // Componente de nivel superior (si se define dentro de Grades, los inputs pierden el foco en cada tecla)
-function Card({ sem, sub, e, isOpen, toggle, edit }) {
+function LibPill({ n, onGo }) {
+  return n > 0 ? <button type="button" className="lib-pill" aria-label={`Ver ${n} ${n === 1 ? 'trabajo' : 'trabajos'} en la Biblioteca`} onClick={ev => { ev.stopPropagation(); onGo(); }}><FolderOpen />{n} {n === 1 ? 'trabajo' : 'trabajos'}</button> : null;
+}
+
+function Card({ sem, sub, e, isOpen, toggle, edit, libCount, openLib }) {
+  const lib = <LibPill n={libCount(sub.id)} onGo={() => openLib(sem, sub.id)} />;
   const k = gradeKey(sub.name);
   if (e.type === 'pass_fail') {
     const pf = e.passFail;
     return (
       <div className="gn-card pf-card"><div className="gn-card-top">
-        <div><div className="gn-sub-name">{sub.name}</div><div className="gn-sub-meta">{sub.credits} cr · Solo aprobado/reprobado</div></div>
+        <div><div className="gn-sub-name">{sub.name}</div><div className="gn-sub-meta">{sub.credits} cr · Solo aprobado/reprobado</div>{lib}</div>
         <select className={'gn-pf-select ' + (pf === 'approved' ? 'pf-yes' : pf === 'failed' ? 'pf-no' : '')} value={pf || ''} onChange={ev => edit(sem, k, x => { x.passFail = ev.target.value || null; })}>
           <option value="">— Sin registrar —</option><option value="approved">Aprobado</option><option value="failed">Reprobado</option>
         </select>
@@ -32,7 +37,7 @@ function Card({ sem, sub, e, isOpen, toggle, edit }) {
   return (
     <div className="gn-card">
       <div className="gn-card-top gn-card-toggle" onClick={ev => { if (ev.target.closest('input, select, button, textarea')) return; toggle(); }}>
-        <div className="gn-card-top-left"><div className="gn-sub-name">{sub.name}</div><div className="gn-sub-meta">{sub.credits} cr · {sub.type}</div></div>
+        <div className="gn-card-top-left"><div className="gn-sub-name">{sub.name}</div><div className="gn-sub-meta">{sub.credits} cr · {sub.type}</div>{lib}</div>
         <div className="gn-card-top-right">
           <div className={'gn-avg-big ' + gClass(avg)}>{f2(avg)}</div>
           <div className="gn-avg-label">{avg !== null ? <><GIcon v={avg} />{partial ? 'parcial' : 'promedio'}</> : 'sin notas'}</div>
@@ -67,7 +72,7 @@ function Card({ sem, sub, e, isOpen, toggle, edit }) {
   );
 }
 
-export default function Grades({ data, update }) {
+export default function Grades({ data, update, libCount = () => 0, openLib = () => {} }) {
   const plan = data.studyPlan, bank = data.subjectBank || [];
   const g = useMemo(() => ensureGrades(plan, data.gradesData || {}, bank), [plan, data.gradesData, bank]);
   const [openSem, setOpenSem] = useState({}), [openCard, setOpenCard] = useState({});
@@ -101,7 +106,7 @@ export default function Grades({ data, update }) {
                 <div className="gn-sem-right"><span className={'gn-sem-avg ' + gClass(a)}>{a !== null ? 'Promedio ' + a.toFixed(2) : 'Sin notas'}</span><ChevronDown className={'gn-chevron' + (isOpen ? ' open' : '')} /></div>
               </div>
               {isOpen && <div className="gn-sem-body open"><div className="gn-cards-grid">
-                {s.subjects.map(sub => <Card key={sub.id} sem={n} sub={sub} e={g[n][gradeKey(sub.name)]} isOpen={!!openCard[sub.id]} toggle={() => setOpenCard(o => ({ ...o, [sub.id]: !o[sub.id] }))} edit={edit} />)}
+                {s.subjects.map(sub => <Card key={sub.id} sem={n} sub={sub} e={g[n][gradeKey(sub.name)]} isOpen={!!openCard[sub.id]} toggle={() => setOpenCard(o => ({ ...o, [sub.id]: !o[sub.id] }))} edit={edit} libCount={libCount} openLib={openLib} />)}
               </div></div>}
             </div>
           );

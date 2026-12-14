@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FolderOpen, HardDrive, RefreshCw, Unplug, ExternalLink, TriangleAlert, CloudUpload } from 'lucide-react';
+import { FolderOpen, HardDrive, RefreshCw, Unplug, ExternalLink, TriangleAlert, CloudUpload, DatabaseBackup } from 'lucide-react';
 import { PageHeader, Seg, Empty, toast } from '../ui.jsx';
 import { careerData, careerName } from '../lib/double';
-import { hasClientId, isConnected, getSession, connectDrive, disconnectDrive, folderUrl } from '../lib/drive';
-import { loadConfig, saveAccount, resetConfig, ensureRoot, watchWorks } from '../lib/library';
+import { hasClientId, isConnected, getSession, connectDrive, disconnectDrive, folderUrl, getAbout, tokenExpiresAt } from '../lib/drive';
+import { loadConfig, saveAccount, resetConfig, ensureRoot, watchWorks, countsOf, sameCounts, syncCounts } from '../lib/library';
 import LibraryBrowse from './LibraryBrowse.jsx';
 import LibraryUpload from './LibraryUpload.jsx';
+import LibraryRebuild from './LibraryRebuild.jsx';
 import LibraryViewer, { ThumbPicker } from './LibraryViewer.jsx';
 import { originals } from './LibraryBits.jsx';
 
@@ -17,19 +18,21 @@ const msgOf = e => {
   return e?.message || 'Ocurrió un error inesperado.';
 };
 
-export default function Library({ root, user }) {
+export default function Library({ root, user, jump }) {
   const uid = user.uid;
   const cfgRef = useRef(null);
   const [, bump] = useReducer(x => x + 1, 0);
   const [conn, setConn] = useState(() => (isConnected() ? { status: 'on', ...getSession() } : { status: 'off' }));
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const [career, setCareer] = useState('main');
+  const [career, setCareer] = useState(jump?.career || 'main');
+  const [rebuild, setRebuild] = useState(false);
   const [works, setWorks] = useState(null);
   const [viewer, setViewer] = useState(null);   // { ids, cur }
   const [upload, setUpload] = useState(null);   // { preset }
   const [thumbFor, setThumbFor] = useState(null);
 
+  useEffect(() => { if (jump?.career) setCareer(jump.career); }, [jump?.k]); // eslint-disable-line
   const careers = root.doble ? ['main', 'second'] : ['main'];
   const act = careers.includes(career) ? career : 'main';
   const plan = useMemo(() => careerData(root, act).studyPlan || {}, [root, act]);
@@ -69,7 +72,7 @@ export default function Library({ root, user }) {
         await saveAccount(uid, s.email);
         c = { ...c, accountEmail: s.email };
       }
-      cfgRef.current = c; setConn({ status: 'on', ...s });
+      cfgRef.current = c; setConn({ status: 'on', ...s, at: Date.now() });
       await prepareRoots(c);
       toast('Drive conectado');
       return true;
@@ -77,6 +80,23 @@ export default function Library({ root, user }) {
     finally { setBusy(''); }
   };
   const disconnect = () => { disconnectDrive(); setConn({ status: 'off' }); };
+
+  // El token de Drive dura ~1 h: al vencer, el estado pasa a «sesión vencida» con un botón de un toque para renovar
+  useEffect(() => {
+    if (conn.status !== 'on') return undefined;
+    const t = setTimeout(() => setConn(c => (isConnected() ? { ...c } : { ...c, status: 'off', expired: true })), Math.max(1000, tokenExpiresAt() - Date.now() - 15000));
+    return () => clearTimeout(t);
+  }, [conn]);
+  // Cuota de Drive al día después de subir o borrar
+  const refreshQuota = () => { if (isConnected()) getAbout().then(a => setConn(c => (c.status === 'on' ? { ...c, quota: a.storageQuota || c.quota } : c))).catch(() => {}); };
+
+  // Los contadores «N trabajos» de Malla y Notas se corrigen solos si no coinciden con los trabajos reales
+  useEffect(() => {
+    const c = cfgRef.current;
+    if (!c || works === null) return;
+    const real = countsOf(works);
+    if (!sameCounts(c.counts, real)) { c.counts = real; syncCounts(uid, works).catch(() => {}); }
+  }, [works, cfg]); // eslint-disable-line
 
   // Para el visor y el selector de miniatura: reconectar sin selector de cuenta; falla si es otra cuenta
   const reconnect = async () => {
@@ -86,7 +106,7 @@ export default function Library({ root, user }) {
       disconnectDrive(); setConn({ status: 'off' });
       throw new Error(`Esta biblioteca está en ${c.accountEmail}. Conecta esa cuenta.`);
     }
-    cfgRef.current = c; setConn({ status: 'on', ...s });
+    cfgRef.current = c; setConn({ status: 'on', ...s, at: Date.now() });
   };
 
   // El botón de subir también conecta si hace falta (todo dentro del mismo toque)
@@ -143,6 +163,7 @@ export default function Library({ root, user }) {
               </div>
               <div className="lib-actions">
                 {rootId && <a className="btn btn-secondary btn-sm" href={folderUrl(rootId)} target="_blank" rel="noreferrer"><ExternalLink />Abrir en Drive</a>}
+                <button className="btn btn-secondary btn-sm" onClick={() => setRebuild(true)}><DatabaseBackup />Reconstruir desde Drive</button>
                 <button className="btn btn-secondary btn-sm" disabled={busy === 'connect'} onClick={() => connect(true)}><RefreshCw />Cambiar cuenta</button>
                 <button className="btn btn-secondary btn-sm" onClick={disconnect}><Unplug />Desconectar</button>
               </div>
@@ -151,8 +172,8 @@ export default function Library({ root, user }) {
             <div className="lib-status off">
               <HardDrive />
               <div className="lib-status-txt">
-                <strong>Drive desconectado</strong>
-                <small>Ves tus miniaturas sin conexión. Para subir o abrir originales, reconecta{knownEmail ? ` (${knownEmail})` : ''}.</small>
+                <strong>{conn.expired ? 'La sesión de Drive venció' : 'Drive desconectado'}</strong>
+                <small>{conn.expired ? 'Google cierra la sesión cada hora por seguridad. Toca «Reconectar» y sigues donde estabas.' : `Ves tus miniaturas sin conexión. Para subir o abrir originales, reconecta${knownEmail ? ` (${knownEmail})` : ''}.`}</small>
               </div>
               <div className="lib-actions">
                 <button className="btn btn-primary btn-sm" disabled={busy === 'connect'} onClick={() => connect(!knownEmail)}>{busy === 'connect' ? 'Conectando…' : 'Reconectar'}</button>
@@ -161,19 +182,29 @@ export default function Library({ root, user }) {
             </div>
           )}
 
-          <LibraryBrowse works={mine} plan={plan} onOpen={openViewer} onUpload={startUpload} />
+          {on && works.length === 0 && (
+            <div className="lib-callout">
+              <DatabaseBackup />
+              <div><strong>¿Ya tenías trabajos en Drive?</strong><small>Si tu biblioteca estaba aquí y se vació, puedes recuperarla leyendo las carpetas de Drive.</small></div>
+              <button className="btn btn-secondary btn-sm" onClick={() => setRebuild(true)}>Buscar en Drive</button>
+            </div>
+          )}
+
+          <LibraryBrowse works={mine} plan={plan} onOpen={openViewer} onUpload={startUpload} focus={jump} />
         </>
       )}
 
       {upload && cfg && (
-        <LibraryUpload root={root} uid={uid} cfg={cfg} career={act} works={mine} accountEmail={knownEmail} preset={upload.preset}
-          onClose={() => setUpload(null)} onNeedThumb={id => setThumbFor(id)} />
+        <LibraryUpload root={root} uid={uid} cfg={cfg} career={act} works={mine} accountEmail={knownEmail} preset={upload.preset} quota={conn.quota}
+          onClose={() => { setUpload(null); refreshQuota(); }} onNeedThumb={id => setThumbFor(id)} />
       )}
 
       {viewer && vList.length > 0 && (
         <LibraryViewer works={vList} index={vIndex} onIndex={n => setViewer(v => ({ ...v, cur: vList[n].id }))} onClose={() => setViewer(null)}
           uid={uid} root={root} accountEmail={knownEmail} onReconnect={reconnect} />
       )}
+
+      {rebuild && <LibraryRebuild uid={uid} root={root} works={works || []} accountEmail={knownEmail} onClose={() => setRebuild(false)} />}
 
       {thumbWork && (
         <ThumbPicker work={thumbWork} uid={uid} target={originals(thumbWork).find(f => !(thumbWork.files || []).some(x => x.role === 'preview' && x.forId === f.driveId)) || originals(thumbWork)[0]}

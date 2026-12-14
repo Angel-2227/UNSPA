@@ -115,7 +115,7 @@
 .lib-pick-h { margin: 16px 0 6px; font-size: .85rem; }
 
 /* Visor a pantalla completa (siempre oscuro, como un visor de fotos) */
-.lib-viewer { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; background: #0e120e; color: #f1f4f1; animation: pop .18s var(--ease); }
+.lib-viewer { position: fixed; inset: 0; height: 100vh; height: 100dvh; z-index: 1200; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); display: flex; flex-direction: column; background: #0e120e; color: #f1f4f1; animation: pop .18s var(--ease); }
 .lib-v-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid rgba(255,255,255,.08); }
 .lib-v-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lib-v-title strong { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -140,7 +140,7 @@
 .lib-zoom-ctl span { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Panel lateral del visor */
-.lib-v-panel { display: none; width: 330px; flex: none; overflow-y: auto; border-left: 1px solid rgba(255,255,255,.08); background: #151a15; padding-bottom: env(safe-area-inset-bottom); }
+.lib-v-panel { display: none; width: 350px; flex: none; overflow-y: auto; border-left: 1px solid rgba(255,255,255,.08); background: #151a15; padding-bottom: env(safe-area-inset-bottom); }
 .lib-v-panel.open { display: block; }
 .lib-v-sec { padding: 16px; border-bottom: 1px solid rgba(255,255,255,.07); display: flex; flex-direction: column; gap: 10px; }
 .lib-v-sec h3 { margin: 0; font-size: 1.05rem; line-height: 1.25; overflow-wrap: anywhere; }
@@ -162,18 +162,107 @@
 .mdl .lib-v-files button { border-color: var(--card-border); color: var(--text-primary); }
 .mdl .lib-v-files button:hover { border-color: var(--unal-green); }
 
+@media (prefers-reduced-motion: reduce) {
+  .lib-viewer, .lib-card, .lib-sem { animation: none; transition: none; }
+}
+
+/* ── Etapa 4: etiqueta «N trabajos» (Malla y Notas) ── */
+.lib-pill { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 6px; padding: 3px 10px; border: 1px solid var(--green-soft-2); border-radius: 999px; background: var(--green-soft); color: var(--unal-green); font: inherit; font-size: .72rem; font-weight: 700; line-height: 1.3; cursor: pointer; transition: background .15s, border-color .15s; }
+.lib-pill:hover { border-color: var(--unal-green); }
+.lib-pill svg { width: 12px; height: 12px; flex: none; }
+.lib-pill.compact { margin: 0; padding: 1px 6px; font-size: .62rem; gap: 2px; }
+.lib-pill.compact svg { width: 10px; height: 10px; }
+.mgl-card .lib-pill { margin-top: 8px; }
+
+/* Nota en vivo y comentarios (dentro del panel oscuro del visor) */
+.lib-v-h { display: flex; align-items: center; gap: 6px; }
+.lib-v-h svg { width: 15px; height: 15px; }
+.lib-g-row { display: flex; align-items: center; gap: 12px; }
+.lib-g-val { min-width: 62px; text-align: center; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 1.7rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lib-g-meta { display: flex; flex-direction: column; min-width: 0; }
+.lib-g-meta strong { font-size: .9rem; overflow-wrap: anywhere; }
+.lib-g-meta small, .lib-g-sub, .lib-g-row > small { font-size: .78rem; color: rgba(255,255,255,.62); }
+.lib-g-sub b { font-variant-numeric: tabular-nums; }
+.lib-g-note { margin: 0; font-size: .82rem; line-height: 1.45; color: rgba(255,255,255,.62); }
+.lib-g-pf { padding: 5px 14px; border-radius: 999px; background: rgba(255,255,255,.08); font-size: .88rem; font-weight: 700; }
+.lib-g-pf.approved { background: rgba(102,187,106,.2); color: #81c784; }
+.lib-g-pf.failed { background: rgba(239,83,80,.2); color: #ef7a77; }
+.g5 { color: #81c784; } .g4 { color: #9ccc65; } .g3 { color: #ffd54f; } .g2 { color: #ffb74d; } .g1 { color: #ef7a77; }
+
+.lib-cmts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lib-cmt { padding: 10px 12px; border-radius: var(--r-md); background: rgba(255,255,255,.06); display: flex; flex-direction: column; gap: 6px; }
+.lib-cmt p { margin: 0; font-size: .88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-cmt-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lib-cmt-foot small { font-size: .72rem; color: rgba(255,255,255,.5); }
+.lib-cmt-foot span { display: flex; gap: 2px; }
+.lib-cmt-foot button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: rgba(255,255,255,.65); cursor: pointer; }
+.lib-cmt-foot button:hover { background: rgba(255,255,255,.12); color: #fff; }
+.lib-cmt-foot svg { width: 15px; height: 15px; }
+.lib-cmt-in { width: 100%; resize: vertical; min-height: 44px; max-height: 220px; padding: 9px 11px; border: 1px solid rgba(255,255,255,.18); border-radius: var(--r-md); background: rgba(0,0,0,.28); color: #f1f4f1; font: inherit; font-size: .9rem; line-height: 1.45; outline: none; }
+.lib-cmt-in:focus { border-color: var(--unal-green); }
+.lib-cmt-in::placeholder { color: rgba(255,255,255,.4); }
+.lib-cmt-new { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.lib-cmt-act { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Reconstruir, ver más, barra grande */
+.lib-bar.big { height: 8px; margin: 8px 0 4px; }
+.lib-more { display: flex; justify-content: center; margin: 18px 0 4px; }
+.lib-v-grab { display: none; }
+.lib-alert a { color: inherit; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
+
+/* ── Celular y tablet ── */
 @media (max-width: 860px) {
-  .lib-v-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 62%; border-left: 0; border-top: 1px solid rgba(255,255,255,.12); border-radius: 16px 16px 0 0; box-shadow: 0 -12px 32px rgba(0,0,0,.5); z-index: 5; }
+  /* El panel pasa a ser una hoja inferior que se arrastra con el dedo hacia abajo (asa) o se oculta con el botón ⓘ */
+  .lib-v-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 72vh; max-height: 72dvh; border-left: 0; border-top: 1px solid rgba(255,255,255,.12); border-radius: 18px 18px 0 0; box-shadow: 0 -12px 32px rgba(0,0,0,.5); z-index: 5; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .lib-v-grab { display: block; position: sticky; top: 0; z-index: 2; width: 100%; padding: 10px 0 6px; border: 0; background: #151a15; cursor: pointer; }
+  .lib-v-grab span { display: block; width: 42px; height: 5px; margin: 0 auto; border-radius: 3px; background: rgba(255,255,255,.28); }
   .lib-v-nav { width: 38px; height: 38px; }
+  .lib-v-sec { padding: 14px 16px; }
 }
 @media (max-width: 600px) {
   .lib-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .lib-card-body { padding: 8px 10px 10px; }
   .lib-subjects { grid-template-columns: 1fr; }
+  .lib-status { padding: 12px; }
   .lib-status .lib-actions { width: 100%; }
-  .lib-status .lib-actions .btn { flex: 1; justify-content: center; }
+  .lib-status .lib-actions .btn { flex: 1 1 calc(50% - 4px); justify-content: center; }
   .lib-sem { flex-basis: 116px; min-height: 138px; }
-  .lib-tools .select-sm { flex: 1 1 45%; }
+  /* Buscador a todo el ancho y filtros de dos en dos */
+  .lib-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lib-search { grid-column: 1 / -1; min-height: 44px; }
+  .lib-tools .select-sm { width: 100%; min-width: 0; min-height: 40px; }
+  .lib-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin-inline: -2px; scrollbar-width: none; }
+  .lib-chips::-webkit-scrollbar { display: none; }
+  .lib-chip { flex: none; padding: 7px 14px; }
+  .lib-sec-head .btn { flex: 1 1 auto; justify-content: center; }
+  .lib-callout .btn { width: 100%; justify-content: center; }
+  .lib-v-sec.danger .btn { flex: 1 1 100%; justify-content: center; }
+  .lib-v-row .btn { flex: 1 1 auto; justify-content: center; }
+  /* 16 px evita que el celular haga zoom al tocar un campo */
+  .lib-search input, .lib-tagbox input, .lib-cmt-in { font-size: 16px; }
+  .lib-zoom-ctl { bottom: 10px; }
+  .lib-cmt-new .btn { width: 100%; justify-content: center; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .lib-viewer, .lib-card, .lib-sem { animation: none; transition: none; }
+@media (max-width: 360px) {
+  .lib-grid { gap: 8px; }
+  .lib-sem-n { font-size: 2rem; }
+}
+/* Dedos: objetivos de toque cómodos y sin efectos de ratón que se quedan pegados */
+@media (pointer: coarse) {
+  .lib-v-btn { width: 44px; height: 44px; }
+  .lib-zoom-ctl button { width: 40px; height: 40px; }
+  .lib-cmt-foot button { width: 40px; height: 40px; }
+  .lib-pill { min-height: 28px; }
+  .lib-pill.compact { min-height: 22px; }
+  .lib-tag button { padding: 5px; }
+}
+@media (hover: none) {
+  .lib-card:hover, .lib-sem:hover { transform: none; box-shadow: none; }
+}
+/* Celular en horizontal: el panel va al costado, no tapa la imagen */
+@media (max-height: 480px) and (orientation: landscape) {
+  .lib-v-panel.open { position: static; width: 300px; max-height: none; border-radius: 0; border-top: 0; border-left: 1px solid rgba(255,255,255,.08); box-shadow: none; }
+  .lib-v-grab { display: none; }
+  .lib-v-head { padding-block: 4px; }
+  .lib-v-btn { width: 36px; height: 36px; }
 }

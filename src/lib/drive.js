@@ -23,6 +23,9 @@ export class DriveError extends Error {
 let token = null, expiresAt = 0, everConnected = false, session = null, pending = null;
 export const isConnected = () => !!token && Date.now() < expiresAt - 30000;
 export const getSession = () => session;
+export const tokenExpiresAt = () => expiresAt;
+// ¿El error es de sesión (no conectado / token vencido / popup bloqueado)? Sirve para mostrar «Reconectar»
+export const isAuthError = e => e?.reason === 'not_connected' || e?.status === 401 || e?.reason === 'popup_failed_to_open' || e?.reason === 'popup_closed';
 export function disconnectDrive() { token = null; expiresAt = 0; session = null; everConnected = false; }
 
 // ── Carga de GIS (bajo demanda, sin tocar index.html) ──
@@ -85,29 +88,59 @@ async function authedFetch(url, init = {}, retried = false) {
     if (!everConnected) throw new DriveError('Conecta Drive primero.', 401, 'not_connected');
     await requestToken({ hint: session?.email }); // renovación: puede pedir un toque si el navegador bloquea el popup
   }
-  const res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
+  let res;
+  try { res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } }); }
+  catch { throw new DriveError('Sin conexión con Google Drive. Revisa tu internet y reintenta.', 0, 'network'); }
   if (res.status === 401 && !retried) { token = null; await requestToken({ hint: session?.email }); return authedFetch(url, init, true); }
   return res;
 }
 
+// Mensajes claros para cada falla típica de Drive (cuota, límites, permisos, archivo perdido, sesión)
+function explain(status, reason, raw) {
+  const r = String(reason || '');
+  if (r === 'storageQuotaExceeded') return 'Tu Google Drive está lleno. Libera espacio en drive.google.com/settings/storage y reintenta.';
+  if (r === 'accessNotConfigured' || /has not been used in project|is disabled/i.test(raw || '')) return 'La API de Google Drive no está habilitada en el proyecto de Google Cloud.';
+  if (r === 'dailyLimitExceeded' || r === 'quotaExceeded') return 'Se agotó el límite diario de Google Drive para esta app. Intenta de nuevo más tarde.';
+  if (/ratelimit/i.test(r) || status === 429) return 'Google pide ir más despacio. Reintenta en unos segundos.';
+  if (status === 401) return 'Tu sesión de Drive venció. Toca «Reconectar» para continuar.';
+  if (status === 403) return 'Drive no permite esta acción. Revisa que estés en la cuenta correcta y que el archivo siga en su carpeta.';
+  if (status === 404) return 'No se encontró el archivo en Drive. Puede que lo hayas borrado o que sea de otra cuenta.';
+  if (status >= 500) return 'Google Drive tuvo un problema temporal. Reintenta en un momento.';
+  return raw || `Error de Drive (${status})`;
+}
 async function toError(res) {
   let body = null; try { body = await res.json(); } catch { /* sin cuerpo */ }
   const e = body?.error, reason = e?.errors?.[0]?.reason || e?.status || '';
-  let msg = e?.message || `Error de Drive (${res.status})`;
-  if (reason === 'storageQuotaExceeded') msg = 'Tu Google Drive está lleno.';
-  else if (reason === 'accessNotConfigured' || /has not been used in project|is disabled/i.test(msg)) msg = 'La API de Google Drive no está habilitada en el proyecto de Google Cloud.';
-  else if (res.status === 403 && /rate/i.test(reason)) msg = 'Google pide ir más despacio. Reintenta en unos segundos.';
-  return new DriveError(msg, res.status, reason);
+  return new DriveError(explain(res.status, reason, e?.message), res.status, reason);
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Reintenta con espera creciente: límite de velocidad (siempre) y errores 5xx (solo si repetir no duplica nada)
+const retryable = (err, method) => err.status === 429 || (err.status === 403 && /ratelimit/i.test(err.reason)) || (err.status >= 500 && method !== 'POST');
 
 export async function driveApi(path, { method = 'GET', query, json } = {}) {
   const qs = query ? '?' + new URLSearchParams(query) : '';
-  const res = await authedFetch(`${API}${path}${qs}`, {
-    method, headers: json ? { 'Content-Type': 'application/json' } : {}, body: json ? JSON.stringify(json) : undefined
-  });
-  if (!res.ok) throw await toError(res);
-  return res.status === 204 ? null : res.json();
+  for (let a = 0; ; a++) {
+    const res = await authedFetch(`${API}${path}${qs}`, {
+      method, headers: json ? { 'Content-Type': 'application/json' } : {}, body: json ? JSON.stringify(json) : undefined
+    });
+    if (res.ok) return res.status === 204 ? null : res.json();
+    const err = await toError(res);
+    if (a < 3 && retryable(err, method)) { await sleep(700 * 2 ** a + Math.random() * 300); continue; }
+    throw err;
+  }
 }
+
+// Recorre todas las páginas de un listado de archivos (pageSize 1000)
+export async function listAll(q, fields) {
+  const out = []; let pageToken = '';
+  do {
+    const r = await driveApi('/files', { query: { q, fields: `nextPageToken,files(${fields})`, pageSize: '1000', spaces: 'drive', ...(pageToken ? { pageToken } : {}) } });
+    out.push(...(r.files || [])); pageToken = r.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+// Cambia solo algunas appProperties (null borra la clave)
+export const patchProps = (id, props) => driveApi(`/files/${encodeURIComponent(id)}`, { method: 'PATCH', query: { fields: 'id' }, json: { appProperties: props } });
 
 export const getAbout = () => driveApi('/about', { query: { fields: 'user(displayName,emailAddress,photoLink),storageQuota(limit,usage)' } });
 
@@ -152,7 +185,6 @@ export async function ensureToken(hint) {
   return token;
 }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const aborted = () => new DriveError('Subida cancelada.', 0, 'aborted');
 
 // XMLHttpRequest para tener progreso de subida (fetch no lo da)
@@ -174,9 +206,7 @@ function xhr(method, url, { headers = {}, body = null, onProgress, signal } = {}
 const parseJson = t => { try { return JSON.parse(t); } catch { return null; } };
 const errFromXhr = r => {
   const e = parseJson(r.text)?.error, reason = e?.errors?.[0]?.reason || e?.status || '';
-  let msg = e?.message || `Error de Drive (${r.status})`;
-  if (reason === 'storageQuotaExceeded') msg = 'Tu Google Drive está lleno.';
-  return new DriveError(msg, r.status, reason);
+  return new DriveError(explain(r.status, reason, e?.message), r.status, reason);
 };
 
 // Archivos pequeños: una sola petición multipart

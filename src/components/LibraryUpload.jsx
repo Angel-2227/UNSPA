@@ -12,7 +12,7 @@ let seq = 0;
 const mk = file => ({ key: ++seq, file, status: 'idle', pct: 0, msg: '' });
 
 // Subida de uno o varios archivos a un trabajo. Crea carpetas, genera miniatura/preview y guarda el índice.
-export default function LibraryUpload({ root, uid, cfg, career, works, accountEmail, preset, onClose, onNeedThumb }) {
+export default function LibraryUpload({ root, uid, cfg, career, works, accountEmail, preset, quota, onClose, onNeedThumb }) {
   const plan = useMemo(() => careerData(root, career).studyPlan || {}, [root, career]);
   const sems = Object.keys(plan).filter(n => plan[n].subjects?.length).sort((a, b) => a - b);
   const [items, setItems] = useState([]);
@@ -58,6 +58,11 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
     finally { setRunning(false); }
   };
 
+  // ¿Caben en lo que queda de Drive? (si la cuenta no tiene límite, no hay aviso)
+  const pendingBytes = items.filter(x => x.status === 'idle' || x.status === 'error').reduce((a, x) => a + (x.file.size || 0), 0);
+  const free = quota?.limit ? +quota.limit - +quota.usage : null;
+  const tooBig = free !== null && pendingBytes > free;
+  const full = items.some(x => x.status === 'error' && /lleno/i.test(x.msg));
   const failed = items.filter(x => x.status === 'error').length;
   const done = items.filter(x => x.status === 'done').length;
   const finished = !running && done > 0 && !items.some(x => x.status === 'idle' || x.status === 'uploading' || x.status === 'preparing');
@@ -137,6 +142,10 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
               );
             })}
           </ul>
+        )}
+
+        {(tooBig || full) && !running && (
+          <div className="lib-alert" role="alert"><TriangleAlert /><span>{tooBig ? `Estos archivos pesan ${fmtSize(pendingBytes)} y en tu Drive solo quedan ${fmtSize(Math.max(0, free))}. ` : 'Tu Google Drive está lleno. '}Libera espacio en <a href="https://drive.google.com/settings/storage" target="_blank" rel="noreferrer">drive.google.com/settings/storage</a> (el espacio se comparte con Gmail y Fotos).</span></div>
         )}
 
         {finished && result && !result.hasThumb && (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, List, Network, FileText, Minus, Plus, Maximize2, Link2, Pin, Repeat2, CircleCheck, PlayCircle, Upload, Trash2, TriangleAlert, ClipboardList, X, Loader2 } from 'lucide-react';
+import { FolderOpen, ChevronDown, List, Network, FileText, Minus, Plus, Maximize2, Link2, Pin, Repeat2, CircleCheck, PlayCircle, Upload, Trash2, TriangleAlert, ClipboardList, X, Loader2 } from 'lucide-react';
 import { PageHeader, Seg, Menu, Empty, toast } from '../ui.jsx';
 import Modal from './Modal';
 import CpModal from './CpModal';
@@ -14,7 +14,13 @@ const COLORS = {
 const CW = 176, CH = 82, GAP = 32, CG = 10, HH = 48, PAD = 16;
 const HEAD = { completed: '#2e7d32', current: '#f9a825', pending: '#90a4ae' };
 
-function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef }) {
+// Etiqueta «N trabajos»: lleva a la Biblioteca en esa materia (no abre la ficha de la materia)
+const LibPill = ({ n, onGo, compact }) => n > 0 ? (
+  <button type="button" className={'lib-pill' + (compact ? ' compact' : '')} title={`${n} ${n === 1 ? 'trabajo' : 'trabajos'} en la Biblioteca`} aria-label={`Ver ${n} ${n === 1 ? 'trabajo' : 'trabajos'} en la Biblioteca`}
+    onClick={e => { e.stopPropagation(); onGo(); }}><FolderOpen />{compact ? n : `${n} ${n === 1 ? 'trabajo' : 'trabajos'}`}</button>
+) : null;
+
+function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef, libCount, openLib }) {
   const { studyPlan: plan, contenidoProgramatico: cp = [], mallaPrereqs: pre = {} } = data;
   const [info, setInfo] = useState(null), [target, setTarget] = useState(null);
   const [shut, setShut] = useState({});
@@ -43,6 +49,7 @@ function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef })
         <button className="btn btn-secondary btn-sm" onClick={() => { setTarget(info); setInfo(null); }}><Plus />Agregar prerrequisito</button>
         {(pre[info] || []).length > 0 && <button className="btn btn-danger btn-sm" onClick={() => { removeAll(info); setInfo(null); }}><Trash2 />Quitar prerrequisitos</button>}
       </div>
+      {sub && libCount(sub.id) > 0 && <button className="btn btn-secondary btn-sm" onClick={() => openLib(pos[info].sem, sub.id)}><FolderOpen />Ver {libCount(sub.id)} {libCount(sub.id) === 1 ? 'trabajo' : 'trabajos'} en la Biblioteca</button>}
       {sub && <HomologPanel dbl={dbl} subject={sub} />}
     </div>);
 
@@ -65,6 +72,7 @@ function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef })
                   <div key={sb.id} className={'mgl-card' + stCls(dbl.eff.get(sb.id) || sem.status)} onClick={() => click(sb.id)} style={{ '--tc-bg': bg, '--tc-border': bd, outline: target === sb.id ? '3px dashed #e91e63' : undefined }}>
                     <div className="mgl-card-name">{(dbl.eff.get(sb.id) || sem.status) === 'completed' ? <CircleCheck className="mgc-st" /> : (dbl.eff.get(sb.id) || sem.status) === 'current' ? <PlayCircle className="mgc-st" /> : null}{sb.name}</div>
                     <div className="mgl-card-foot"><span className="mgc-cr-badge">{sb.credits} cr</span><span className="mgl-type">{sb.type}</span></div>
+                    <LibPill n={libCount(sb.id)} onGo={() => openLib(n, sb.id)} />
                     {(() => { const lk = dbl.linkOf(sb.id); return lk && <div className="mgl-hm"><Repeat2 />{lk.partner.subject.name} · {dbl.names[lk.partner.career]}</div>; })()}
                     {(pre[sb.id] || []).length > 0 && <div className="mgl-pre"><Pin />{(pre[sb.id] || []).map(nameOf).join(', ')}</div>}
                   </div>);
@@ -91,7 +99,7 @@ function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef })
             <div key={id} className={'mgc-card' + (st === 'completed' ? ' mgc-card--completed' : st === 'current' ? ' mgc-card--current' : '')} onClick={() => click(id)}
               title={`${s.name} · ${s.type} · ${s.credits} créditos`} style={{ left: l, top: t, width: CW, height: CH, '--tc-bg': bg, '--tc-border': bd, outline: target === id ? '3px dashed #e91e63' : undefined }}>
               <div className="mgc-card-name">{st === 'completed' ? <CircleCheck className="mgc-st" /> : st === 'current' ? <PlayCircle className="mgc-st" /> : null}{s.name.length > 44 ? s.name.slice(0, 42) + '…' : s.name}</div>
-              <div className="mgc-card-footer"><span className="mgc-cr-badge">{s.credits} cr</span>{(pre[id] || []).length > 0 && <span className="mgc-prereq-badge"><Pin />{pre[id].length}</span>}{lk && <span className="mgc-prereq-badge mgc-hm-badge" title={lk.partner.subject.name}><Repeat2 /></span>}<span className="mgc-type-abbr">{s.type.split(' ').map(w => w[0]).join('')}</span></div>
+              <div className="mgc-card-footer"><span className="mgc-cr-badge">{s.credits} cr</span>{(pre[id] || []).length > 0 && <span className="mgc-prereq-badge"><Pin />{pre[id].length}</span>}{lk && <span className="mgc-prereq-badge mgc-hm-badge" title={lk.partner.subject.name}><Repeat2 /></span>}<LibPill compact n={libCount(id)} onGo={() => openLib(sem, id)} /><span className="mgc-type-abbr">{s.type.split(' ').map(w => w[0]).join('')}</span></div>
             </div>);
         })}
       </div></div></div>
@@ -160,7 +168,7 @@ function PdfViewer({ data, update }) {
   );
 }
 
-export default function Malla({ data, update, user, dbl }) {
+export default function Malla({ data, update, user, dbl, libCount = () => 0, openLib = () => {} }) {
   const [mode, setMode] = useState(() => (window.innerWidth < 900 ? 'list' : 'map')), [zoom, setZoom] = useState(1);
   const scroller = useRef(), fitRef = useRef();
   const plan = data.studyPlan;
@@ -189,7 +197,7 @@ export default function Malla({ data, update, user, dbl }) {
         <span className="malla-legend-sep" />
         {types.map(x => <span key={x} className="malla-legend-item malla-legend-type"><i className="malla-legend-dot" style={{ background: (COLORS[x]?.[1] || '#90a4ae') + '33', borderColor: COLORS[x]?.[1] || '#90a4ae' }} />{x}</span>)}
       </div>}
-      {mode === 'pdf' ? <PdfViewer data={data} update={update} /> : <Generated data={data} update={update} dbl={dbl} mode={mode} zoom={zoom} setZoom={setZoom} scroller={scroller} fitRef={fitRef} />}
+      {mode === 'pdf' ? <PdfViewer data={data} update={update} /> : <Generated data={data} update={update} dbl={dbl} mode={mode} zoom={zoom} setZoom={setZoom} scroller={scroller} fitRef={fitRef} libCount={libCount} openLib={openLib} />}
     </>
   );
 }

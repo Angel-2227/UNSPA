@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Search, X, ChevronRight, CloudUpload, FolderOpen } from 'lucide-react';
 import { Empty } from '../ui.jsx';
 import { norm } from '../lib/plan';
@@ -8,10 +8,20 @@ import { WorkCard, kindsOf, originals } from './LibraryBits.jsx';
 const byDate = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
 
 // Navegación: línea de carrera (semestres) → materias → trabajos. Con búsqueda o filtros activos muestra resultados de toda la carrera.
-export default function LibraryBrowse({ works, plan, onOpen, onUpload }) {
+const PAGE = 48; // trabajos que se dibujan por tanda (rendimiento con bibliotecas grandes)
+
+export default function LibraryBrowse({ works, plan, onOpen, onUpload, focus }) {
   const [q, setQ] = useState(''), [kind, setKind] = useState(''), [tag, setTag] = useState('');
   const [semF, setSemF] = useState(''), [subF, setSubF] = useState('');
   const [semSel, setSemSel] = useState(null), [subSel, setSubSel] = useState(null);
+  const [limit, setLimit] = useState(PAGE);
+
+  // «N trabajos» desde Malla o Notas: abre directo la galería de esa materia
+  useEffect(() => {
+    if (!focus) return;
+    setQ(''); setKind(''); setTag(''); setSemF(''); setSubF('');
+    setSemSel(String(focus.sem)); setSubSel(String(focus.subId));
+  }, [focus?.k]); // eslint-disable-line
 
   // Semestres: los del plan + los que solo existen en los trabajos (por si el plan cambió)
   const sems = useMemo(() => {
@@ -32,13 +42,17 @@ export default function LibraryBrowse({ works, plan, onOpen, onUpload }) {
   const subOptions = semF ? subjectsOf(semF) : sems.flatMap(subjectsOf);
 
   const active = !!(q || kind || tag || semF || subF);
-  const nq = norm(q);
+  const nq = norm(useDeferredValue(q));
+  // Texto de búsqueda de cada trabajo, calculado una sola vez por cambio de datos (no en cada tecla)
+  const hay = useMemo(() => new Map(works.map(w => [w.id, norm([w.title, w.subjectName, ...(w.tags || []), ...originals(w).map(f => f.name)].join(' '))])), [works]);
   const results = useMemo(() => works.filter(w =>
     (!semF || String(w.semester) === semF) && (!subF || String(w.subjectId) === subF) &&
     (!kind || kindsOf(w).includes(kind)) && (!tag || (w.tags || []).includes(tag)) &&
-    (!nq || norm([w.title, w.subjectName, ...(w.tags || []), ...originals(w).map(f => f.name)].join(' ')).includes(nq))
-  ).sort(byDate), [works, semF, subF, kind, tag, nq]);
+    (!nq || hay.get(w.id).includes(nq))
+  ).sort(byDate), [works, hay, semF, subF, kind, tag, nq]);
+  useEffect(() => setLimit(PAGE), [q, kind, tag, semF, subF, subSel, semSel]);
   const clear = () => { setQ(''); setKind(''); setTag(''); setSemF(''); setSubF(''); };
+  const More = ({ total }) => total > limit ? <div className="lib-more"><button className="btn btn-secondary" onClick={() => setLimit(l => l + PAGE)}>Ver más ({total - limit} restantes)</button></div> : null;
 
   const subjects = curSem ? subjectsOf(curSem) : [];
   const curSub = subSel && subjects.find(s => s.id === subSel);
@@ -82,7 +96,7 @@ export default function LibraryBrowse({ works, plan, onOpen, onUpload }) {
             <button className="btn btn-secondary btn-sm" onClick={clear}><X />Limpiar filtros</button>
           </div>
           {results.length
-            ? <div className="lib-grid">{results.map(w => <WorkCard key={w.id} w={w} showSubject onOpen={() => open(results, w)} />)}</div>
+            ? <><div className="lib-grid">{results.slice(0, limit).map(w => <WorkCard key={w.id} w={w} showSubject onOpen={() => open(results, w)} />)}</div><More total={results.length} /></>
             : <Empty compact title="Nada coincide">Prueba con otra palabra o quita algún filtro.</Empty>}
         </section>
       ) : (
@@ -133,7 +147,7 @@ export default function LibraryBrowse({ works, plan, onOpen, onUpload }) {
                 <button className="btn btn-primary btn-sm" onClick={() => onUpload(preset)}><CloudUpload />Subir a esta materia</button>
               </div>
               {subWorks.length
-                ? <div className="lib-grid">{subWorks.map(w => <WorkCard key={w.id} w={w} onOpen={() => open(subWorks, w)} />)}</div>
+                ? <><div className="lib-grid">{subWorks.slice(0, limit).map(w => <WorkCard key={w.id} w={w} onOpen={() => open(subWorks, w)} />)}</div><More total={subWorks.length} /></>
                 : <Empty compact icon={CloudUpload} title="Esta materia aún no tiene trabajos">Sube el primero con el botón de arriba.</Empty>}
             </section>
           )}

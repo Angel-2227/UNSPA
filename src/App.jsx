@@ -20,6 +20,7 @@ import { overallAvg, ensureGrades } from './lib/grades';
 import { CareerSwitch } from './components/Homolog.jsx';
 import { careerData, careerUpdate, mergedData, mergedUpdate, effStatus, makeDbl, summary } from './lib/double';
 import { Toaster, Ring } from './ui.jsx';
+import { useLibraryCounts } from './lib/useLibraryCounts';
 
 const GoogleG = () => (
   <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -100,6 +101,8 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
   const [career, setCareer] = useState('main');
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'light');
   const [chat, setChat] = useState([]); // la conversación sobrevive al cambiar de pantalla
+  const [libJump, setLibJump] = useState(null); // «N trabajos» de Malla/Notas → Biblioteca en esa materia
+  const libCounts = useLibraryCounts(user.uid);
   const act = root.doble ? career : 'main';
 
   // Cada pantalla recibe los datos de UNA carrera (la activa); Horarios y Tareas ven las dos juntas
@@ -119,6 +122,8 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
     document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); setTheme(t);
   };
   const go = k => { setView(k); setMore(false); window.scrollTo(0, 0); };
+  const libCount = subId => libCounts[`${act}:${subId}`] || 0;
+  const openLib = (sem, subId) => { setLibJump({ sem: String(sem), subId: String(subId), career: act, k: Date.now() }); go('library'); };
   const cur = NAV.find(n => n.id === view);
   const ThemeIco = theme === 'dark' ? Sun : Moon;
   const chatView = view === 'assistant';
@@ -175,9 +180,9 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
             {view === 'overview' && <Overview key={act} data={data} update={update} dbl={dbl} viewData={shared} goTasks={() => go('tasks')} goGrades={() => go('grades')} goSchedule={() => go('schedule')} />}
             {view === 'subjects' && <Bank key={act} data={data} update={update} />}
             {view === 'schedule' && <Horarios data={shared} update={sharedUpdate} />}
-            {view === 'malla' && <Malla key={act} data={data} update={update} user={user} dbl={dbl} />}
-            {view === 'grades' && <Grades key={act} data={data} update={update} />}
-            {view === 'library' && <LibraryView root={root} user={user} />}
+            {view === 'malla' && <Malla key={act} data={data} update={update} user={user} dbl={dbl} libCount={libCount} openLib={openLib} />}
+            {view === 'grades' && <Grades key={act} data={data} update={update} libCount={libCount} openLib={openLib} />}
+            {view === 'library' && <LibraryView root={root} user={user} jump={libJump} />}
             {view === 'tasks' && <Tasks data={shared} update={sharedUpdate} />}
             {view === 'assistant' && <Chat data={root} msgs={chat} setMsgs={setChat} />}
             {view === 'config' && <Settings key={act} data={data} update={update} user={user} discard={discard} dbl={dbl} theme={theme} toggleTheme={toggleTheme} logout={logout} />}

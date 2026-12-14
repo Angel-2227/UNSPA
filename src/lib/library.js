@@ -10,12 +10,12 @@
 //  Todo se crea "perezosamente" y cada carpeta lleva appProperties.unspaKey, así se puede
 //  encontrar (y no duplicar) aunque se pierda la configuración de Firestore.
 // ─────────────────────────────────────────────────────────────────────────────
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, arrayUnion, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, arrayUnion, increment, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
-import { getFolder, findFolderByKey, createFolder, uploadFile, downloadBlob, trashFile, renameFile } from './drive';
+import { getFolder, findFolderByKey, createFolder, uploadFile, downloadBlob, trashFile, renameFile, patchProps } from './drive';
 import { norm } from './plan';
 import { careerData } from './double';
-import { ensureGrades, entryOf } from './grades';
+import { ensureGrades, entryOf, subjectAvg, has_ } from './grades';
 import { makeThumbs, isSmallWebImage } from './previews';
 
 export const ROOT_NAME_MAIN = 'Biblioteca Diseño UNSPA';
@@ -34,8 +34,10 @@ const patchConfig = (uid, p) => setDoc(cfgRef(uid), { ...p, updatedAt: serverTim
 export async function loadConfig(uid) {
   const s = await getDoc(cfgRef(uid));
   const d = s.exists() ? s.data() : {};
-  return { roots: d.roots || {}, folders: d.folders || {}, accountEmail: d.accountEmail || '' };
+  return { roots: d.roots || {}, folders: d.folders || {}, accountEmail: d.accountEmail || '', counts: d.counts || {} };
 }
+// Mezcla datos en _config (se usa al reconstruir desde Drive)
+export const mergeConfig = (uid, p) => patchConfig(uid, p);
 export const saveAccount = (uid, email) => patchConfig(uid, { accountEmail: email });
 // Cambio de cuenta de Google: las carpetas viejas pertenecen a otra cuenta, se empieza de cero
 export async function resetConfig(uid, email) {
@@ -112,11 +114,11 @@ export async function ensureWork(uid, cfg, root, career, sem, subject, title) {
 //  El id del documento = id de la carpeta del trabajo en Drive. Así, volver a subir con el mismo título
 //  en la misma materia agrega archivos al mismo trabajo en vez de duplicarlo.
 // ─────────────────────────────────────────────────────────────────────────────
-const workRef = (uid, id) => doc(db, 'users', uid, 'library', id);
-const stem = n => String(n).replace(/\.[^.]+$/, '') || 'archivo';
+export const workRef = (uid, id) => doc(db, 'users', uid, 'library', id);
+export const stem = n => String(n).replace(/\.[^.]+$/, '') || 'archivo';
 // Las appProperties de Drive aceptan ~124 bytes entre clave y valor
-const clipB = (s, max = 60) => { let o = ''; for (const ch of String(s ?? '')) { if (new TextEncoder().encode(o + ch).length > max) break; o += ch; } return o; };
-const semVal = sem => (Number.isNaN(+sem) ? String(sem) : +sem);
+export const clipB = (s, max = 60) => { let o = ''; for (const ch of String(s ?? '')) { if (new TextEncoder().encode(o + ch).length > max) break; o += ch; } return o; };
+export const semVal = sem => (Number.isNaN(+sem) ? String(sem) : +sem);
 
 // Escucha en vivo todos los trabajos (sin el documento _config)
 export function watchWorks(uid, onData, onError) {
@@ -124,6 +126,84 @@ export function watchWorks(uid, onData, onError) {
     snap => onData(snap.docs.filter(d => d.id !== '_config').map(d => ({ id: d.id, ...d.data() }))),
     onError);
 }
+
+// ── Contadores «📁 N trabajos» por materia ──
+//  Viven en _config.counts ({ "main:<idMateria>": n }) para que Malla y Notas no tengan que leer todos los trabajos.
+//  Se mantienen al crear/borrar y se corrigen solos cuando se abre la Biblioteca (ver syncCounts).
+export const countKey = (career, subjectId) => `${career || 'main'}:${subjectId}`;
+export function watchCounts(uid, onData, onError) {
+  return onSnapshot(cfgRef(uid), s => onData((s.exists() && s.data().counts) || {}), onError || (() => {}));
+}
+const bumpCount = (uid, career, subjectId, n) =>
+  setDoc(cfgRef(uid), { counts: { [countKey(career, subjectId)]: increment(n) } }, { merge: true }).catch(() => {});
+export const countsOf = works => {
+  const m = {}; works.forEach(w => { const k = countKey(w.career, w.subjectId); m[k] = (m[k] || 0) + 1; }); return m;
+};
+export const sameCounts = (a = {}, b = {}) => {
+  const ka = Object.keys(a).filter(k => a[k] > 0), kb = Object.keys(b).filter(k => b[k] > 0);
+  return ka.length === kb.length && ka.every(k => a[k] === b[k]);
+};
+// Reemplaza el mapa completo (corrige cualquier desajuste)
+export const syncCounts = (uid, works) => setDoc(cfgRef(uid), { counts: countsOf(works) }, { mergeFields: ['counts'] });
+
+// ── Respaldo en Drive: etiquetas y corte van como appProperties de la carpeta del trabajo ──
+//  Así, al reconstruir el índice desde Drive también se recuperan (los comentarios viven solo en Firestore).
+export function syncWorkProps(workFolderId, { tags, component }) {
+  const t = clipB((tags || []).join('|'), 110);
+  return patchProps(workFolderId, {
+    tags: t || null,
+    cid: component?.id ? clipB(component.id, 40) : null,
+    cname: component?.name ? clipB(component.name, 100) : null
+  }).catch(() => {});
+}
+
+// ── Nota en vivo (lee gradesData, nunca la copia) ──
+const clamp5 = v => Math.min(5, Math.max(0, +v));
+export function gradeOf(root, work) {
+  const career = work.career || 'main', cd = careerData(root, career), plan = cd.studyPlan || {};
+  let found = null;
+  for (const [n, s] of Object.entries(plan)) {
+    const x = (s.subjects || []).find(y => String(y.id) === String(work.subjectId));
+    if (x) { found = { sem: n, subject: x }; break; }
+  }
+  if (!found) return { state: 'missing', name: work.subjectName };
+  const g = ensureGrades(plan, cd.gradesData || {}, cd.subjectBank || []);
+  const e = entryOf(g, found.sem, found.subject);
+  if (!e) return { state: 'subject', name: found.subject.name, avg: null, partial: false };
+  if (e.type === 'pass_fail') return { state: 'pf', name: found.subject.name, status: e.passFail || null };
+  const avg = subjectAvg(e), partial = (e.components || []).some(c => !has_(c)), base = { name: found.subject.name, avg, partial };
+  if (work.componentId) {
+    const c = (e.components || []).find(x => x.id === work.componentId);
+    if (!c) return { state: 'component_gone', savedName: work.componentName, ...base };
+    const val = has_(c) ? clamp5(c.grade) : null;
+    return { state: 'component', corte: c.name, weight: +c.weight, grade: val, contrib: val === null ? null : (val * c.weight) / 100, ...base };
+  }
+  return { state: 'subject', ...base };
+}
+
+// ── Comentarios (dentro del documento del trabajo; son pocos) ──
+const MAX_COMMENTS = 150, MAX_TEXT = 1500;
+async function editComments(uid, work, fn) {
+  const ref = workRef(uid, work.id);
+  await runTransaction(db, async tx => {
+    const s = await tx.get(ref);
+    if (!s.exists()) throw new Error('El trabajo ya no existe.');
+    const next = fn([...(s.data().comments || [])]);
+    tx.update(ref, { comments: next });
+  });
+}
+export const addComment = (uid, work, text) => editComments(uid, work, list => {
+  const t = String(text || '').trim().slice(0, MAX_TEXT);
+  if (!t) throw new Error('Escribe un comentario.');
+  if (list.length >= MAX_COMMENTS) throw new Error(`Este trabajo ya tiene ${MAX_COMMENTS} comentarios. Borra alguno para agregar más.`);
+  return [...list, { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: t, at: Date.now() }];
+});
+export const editComment = (uid, work, id, text) => editComments(uid, work, list => {
+  const t = String(text || '').trim().slice(0, MAX_TEXT);
+  if (!t) throw new Error('El comentario no puede quedar vacío.');
+  return list.map(c => (c.id === id ? { ...c, text: t, edited: Date.now() } : c));
+});
+export const deleteComment = (uid, work, id) => editComments(uid, work, list => list.filter(c => c.id !== id));
 
 // Cortes (componentes de notas) de una materia, para ligar un trabajo a un corte
 export function cortesOf(root, career, sem, subject) {
@@ -144,13 +224,15 @@ export async function addFilesToWork({ uid, cfg, root, career, sem, subject, tit
   if (!cur) {
     await setDoc(ref, {
       title: f.workName, career, semester: semVal(sem), subjectId: String(subject.id), subjectName: subject.name,
-      ...comp, tags, createdAt: now, updatedAt: now, thumb: '', thumbIsCustom: false, files: [],
+      ...comp, tags, createdAt: now, updatedAt: now, thumb: '', thumbIsCustom: false, files: [], comments: [],
       folders: { work: f.workId, original: f.originalId, preview: f.previewId }
     });
+    bumpCount(uid, career, subject.id, 1);
   } else {
     await updateDoc(ref, { updatedAt: now, ...comp, ...(tags.length ? { tags: arrayUnion(...tags) } : {}) });
   }
   let hasThumb = !!cur?.thumb;
+  syncWorkProps(f.workId, { tags: [...new Set([...(cur?.tags || []), ...tags])], component: component || (cur?.componentId ? { id: cur.componentId, name: cur.componentName } : null) });
 
   for (let i = 0; i < files.length; i++) {
     if (signal?.aborted) break;
@@ -223,6 +305,10 @@ export async function updateWorkMeta(uid, work, { title, tags, component }) {
   if (tags) patch.tags = tags;
   if (component !== undefined) { patch.componentId = component?.id || ''; patch.componentName = component?.name || ''; }
   await updateDoc(workRef(uid, work.id), patch);
+  syncWorkProps(work.id, {
+    tags: tags || work.tags,
+    component: component !== undefined ? component : (work.componentId ? { id: work.componentId, name: work.componentName } : null)
+  });
 }
 
 // Quita un archivo (y su vista previa) del trabajo; va a la papelera de Drive
@@ -238,4 +324,5 @@ export async function deleteWorkFile(uid, work, driveId) {
 export async function deleteWork(uid, work) {
   await trashFile(work.id).catch(() => {}); // carpeta del trabajo → papelera de Drive
   await deleteDoc(workRef(uid, work.id));
+  bumpCount(uid, work.career || 'main', work.subjectId, -1);
 }

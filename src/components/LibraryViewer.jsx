@@ -6,10 +6,11 @@ import {
 import Modal from './Modal.jsx';
 import { toast } from '../ui.jsx';
 import { careerData } from '../lib/double';
-import { isConnected, downloadBlob, fileUrl, previewUrl, downloadUrl } from '../lib/drive';
+import { isConnected, isAuthError, downloadBlob, fileUrl, previewUrl, downloadUrl } from '../lib/drive';
 import { updateWorkMeta, deleteWorkFile, deleteWork, setCustomThumb, cortesOf, cleanName } from '../lib/library';
 import { driveViewable, fmtSize, KIND_LABEL } from '../lib/previews';
 import { KindIcon, originals, previewOf } from './LibraryBits.jsx';
+import { GradePanel, Comments } from './LibraryNotes.jsx';
 
 // ── Descargas de Drive con caché corta de URLs (evita volver a bajar al ir y volver entre archivos) ──
 const cache = new Map();
@@ -95,6 +96,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
   useEffect(() => {
     const k = e => {
       if (modalRef.current) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) { if (e.key === 'Escape') e.target.blur(); return; } // escribiendo un comentario: las flechas y Esc no deben mover el visor
       if (e.key === 'Escape') onClose(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
     };
     addEventListener('keydown', k);
@@ -118,7 +120,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
   const removeFile = () => { if (!confirm(`¿Quitar «${f.name}» de este trabajo?\n\nSe manda a la papelera de Drive.`)) return; run('del', async () => { await deleteWorkFile(uid, work, f.driveId); setFi(0); toast('Archivo quitado'); }); };
   const removeWork = () => { if (!confirm(`¿Eliminar el trabajo «${work.title}» con todos sus archivos?\n\nLa carpeta se manda a la papelera de Drive.`)) return; run('delw', async () => { await deleteWork(uid, work); toast('Trabajo eliminado'); }); };
 
-  const notConnected = img.err && (img.err.reason === 'not_connected' || img.err.status === 401);
+  const notConnected = img.err && isAuthError(img.err);
   const date = work.createdAt ? new Date(work.createdAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
   return (
@@ -153,6 +155,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
         </div>
 
         <aside className={'lib-v-panel' + (panel ? ' open' : '')}>
+          <button className="lib-v-grab" onClick={() => setPanel(false)} aria-label="Ocultar información"><span /></button>
           <div className="lib-v-sec">
             <h3>{work.title}</h3>
             <dl>
@@ -167,6 +170,8 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
               <button className="btn btn-secondary btn-sm" onClick={() => setModal({ t: 'thumb', target: f })}><ImagePlus />{work.thumb ? 'Cambiar miniatura' : 'Elegir miniatura'}</button>
             </div>
           </div>
+
+          <GradePanel root={root} work={work} />
 
           <div className="lib-v-sec">
             <h4>Archivos ({files.length})</h4>
@@ -185,6 +190,8 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
               </div>
             )}
           </div>
+
+          <Comments work={work} uid={uid} />
 
           <div className="lib-v-sec danger">
             {f && <button className="btn btn-danger-soft btn-sm" onClick={removeFile} disabled={!!busy}><Trash2 />Quitar este archivo</button>}
@@ -216,7 +223,7 @@ function EditModal({ work, uid, root, onClose }) {
     } catch (e) { toast(e?.message || 'No se pudo guardar.', 'error'); setSaving(false); }
   };
   return (
-    <Modal title="Editar trabajo" onClose={onClose} z={500}>
+    <Modal title="Editar trabajo" onClose={onClose} z={1300}>
       <div className="lib-up">
         <div className="form-group"><label className="form-label">Título</label><input className="form-control" value={title} onChange={e => setTitle(e.target.value)} /></div>
         <div className="form-group"><label className="form-label">Etiquetas (separadas por coma)</label><input className="form-control" value={tags} onChange={e => setTags(e.target.value)} /></div>
@@ -247,7 +254,7 @@ export function ThumbPicker({ work, uid, target, onClose, ensure }) {
   };
   const candidates = files.filter(x => previewOf(work, x.driveId) || x.kind === 'image');
   return (
-    <Modal title={work.thumb ? 'Cambiar miniatura' : 'Elegir miniatura'} subtitle="Se usa en la galería y en la tarjeta del trabajo" onClose={onClose} z={500}>
+    <Modal title={work.thumb ? 'Cambiar miniatura' : 'Elegir miniatura'} subtitle="Se usa en la galería y en la tarjeta del trabajo" onClose={onClose} z={1300}>
       <div className="lib-up">
         <button className="btn btn-primary" disabled={busy} onClick={() => input.current?.click()}><Upload />Subir imagen o PDF exportado</button>
         <input ref={input} type="file" accept="image/*,application/pdf" hidden onChange={e => { const x = e.target.files?.[0]; e.target.value = ''; if (x) apply(async () => x); }} />
