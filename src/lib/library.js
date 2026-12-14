@@ -216,20 +216,34 @@ export function cortesOf(root, career, sem, subject) {
 }
 
 // Sube archivos a un trabajo (lo crea si no existe). onItem(i, patch) informa el avance de cada archivo.
-export async function addFilesToWork({ uid, cfg, root, career, sem, subject, title, tags = [], component, files, onItem, signal }) {
-  const f = await ensureWork(uid, cfg, root, career, sem, subject, title);
+// Enlaces a páginas web: se guardan en el trabajo (links[]) y se ven dentro del visor
+export const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+export function normalizeUrl(input) {
+  let t = String(input || '').trim();
+  if (!t) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) t = 'https://' + t;
+  try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null; } catch { return null; }
+}
+
+// `work` (opcional): agrega a ESE trabajo usando sus carpetas guardadas (así no depende de que el título siga igual).
+export async function addFilesToWork({ uid, cfg, root, career, sem, subject, title, tags = [], links = [], component, files = [], onItem = () => {}, signal, work }) {
+  const f = work?.folders?.original && work?.folders?.preview
+    ? { workId: work.id, originalId: work.folders.original, previewId: work.folders.preview, workName: work.title }
+    : await ensureWork(uid, cfg, root, career, sem, subject, title);
   const ref = workRef(uid, f.workId), now = Date.now();
   const snap = await getDoc(ref), cur = snap.exists() ? snap.data() : null;
   const comp = component ? { componentId: component.id, componentName: component.name } : {};
+  const newLinks = links.filter(l => !(cur?.links || []).some(x => x.url === l.url))
+    .map(l => ({ id: 'l' + now.toString(36) + Math.random().toString(36).slice(2, 5), url: l.url, title: (l.title || hostOf(l.url)).slice(0, 120), at: now }));
   if (!cur) {
     await setDoc(ref, {
       title: f.workName, career, semester: semVal(sem), subjectId: String(subject.id), subjectName: subject.name,
-      ...comp, tags, createdAt: now, updatedAt: now, thumb: '', thumbIsCustom: false, files: [], comments: [],
+      ...comp, tags, createdAt: now, updatedAt: now, thumb: '', thumbIsCustom: false, files: [], comments: [], links: newLinks,
       folders: { work: f.workId, original: f.originalId, preview: f.previewId }
     });
     bumpCount(uid, career, subject.id, 1);
   } else {
-    await updateDoc(ref, { updatedAt: now, ...comp, ...(tags.length ? { tags: arrayUnion(...tags) } : {}) });
+    await updateDoc(ref, { updatedAt: now, ...comp, ...(tags.length ? { tags: arrayUnion(...tags) } : {}), ...(newLinks.length ? { links: arrayUnion(...newLinks) } : {}) });
   }
   let hasThumb = !!cur?.thumb;
   syncWorkProps(f.workId, { tags: [...new Set([...(cur?.tags || []), ...tags])], component: component || (cur?.componentId ? { id: cur.componentId, name: cur.componentName } : null) });
@@ -270,6 +284,16 @@ export async function addFilesToWork({ uid, cfg, root, career, sem, subject, tit
     }
   }
   return { workId: f.workId, hasThumb };
+}
+
+// Quita un enlace del trabajo
+export async function removeLink(uid, work, id) {
+  const ref = workRef(uid, work.id);
+  await runTransaction(db, async tx => {
+    const s = await tx.get(ref);
+    if (!s.exists()) throw new Error('El trabajo ya no existe.');
+    tx.update(ref, { links: (s.data().links || []).filter(l => l.id !== id), updatedAt: Date.now() });
+  });
 }
 
 // Miniatura elegida a mano. source = File/Blob (imagen o PDF). asPreview: también se vuelve la vista previa del archivo `targetId`.

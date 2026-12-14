@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize, Download, ExternalLink, Pencil, Trash2,
-  ImagePlus, Info, RefreshCw, FolderOpen, TriangleAlert, Upload
+  ImagePlus, Info, RefreshCw, FolderOpen, TriangleAlert, Upload, Globe, Plus
 } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { toast } from '../ui.jsx';
 import { careerData } from '../lib/double';
 import { isConnected, isAuthError, downloadBlob, fileUrl, previewUrl, downloadUrl } from '../lib/drive';
-import { updateWorkMeta, deleteWorkFile, deleteWork, setCustomThumb, cortesOf, cleanName } from '../lib/library';
+import { updateWorkMeta, deleteWorkFile, deleteWork, removeLink, setCustomThumb, cortesOf, cleanName, hostOf } from '../lib/library';
 import { driveViewable, fmtSize, KIND_LABEL } from '../lib/previews';
 import { KindIcon, originals, previewOf } from './LibraryBits.jsx';
 import { GradePanel, Comments } from './LibraryNotes.jsx';
+import PdfPages from './LibraryPdf.jsx';
+
+const PDF_MAX = 80 * 1024 * 1024; // PDF más pesados se ven con el visor de Drive en vez de bajarlos a la memoria
 
 // ── Descargas de Drive con caché corta de URLs (evita volver a bajar al ir y volver entre archivos) ──
 const cache = new Map();
@@ -73,21 +76,43 @@ function ZoomPane({ src, alt, onError }) {
   );
 }
 
+// ── Página web (enlace del trabajo) ──
+function WebFrame({ lk }) {
+  const host = hostOf(lk.url);
+  return (
+    <div className="lib-web">
+      <div className="lib-web-bar">
+        <Globe /><span title={lk.url}>{lk.title && lk.title !== host ? `${lk.title} · ${host}` : host}</span>
+        <a className="btn btn-secondary btn-sm" href={lk.url} target="_blank" rel="noopener noreferrer"><ExternalLink />Abrir en pestaña nueva</a>
+      </div>
+      <iframe key={lk.id} className="lib-v-frame" title={lk.title || host} src={lk.url} referrerPolicy="no-referrer"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
+      <p className="lib-web-hint">Si aparece en blanco, ese sitio no permite verse dentro de otras páginas (pasa con Google, Instagram, Behance…) o el enlace no es https. Usa «Abrir en pestaña nueva».</p>
+    </div>
+  );
+}
+
 // ── Visor ──
-export default function LibraryViewer({ works, index, onIndex, onClose, uid, root, accountEmail, onReconnect }) {
+export default function LibraryViewer({ works, index, onIndex, onClose, uid, root, accountEmail, onReconnect, onAdd, blocked }) {
   const work = works[index];
   const [fi, setFi] = useState(0), [mode, setMode] = useState('auto'), [nonce, setNonce] = useState(0);
   const [panel, setPanel] = useState(() => window.innerWidth > 860);
   const [modal, setModal] = useState(null), [busy, setBusy] = useState(''), [imgErr, setImgErr] = useState(false);
   const modalRef = useRef(null); modalRef.current = modal;
+  const blockRef = useRef(false); blockRef.current = !!blocked; // otra ventana (subir) abierta encima: Esc y flechas no son del visor
 
   const files = useMemo(() => originals(work || {}), [work]);
-  const f = files[Math.min(fi, files.length - 1)];
+  // La lista del panel mezcla archivos y enlaces a páginas web
+  const items = useMemo(() => [...files.map(x => ({ t: 'file', x })), ...(work?.links || []).map(x => ({ t: 'link', x }))], [files, work?.links]);
+  const cur = items[Math.min(fi, items.length - 1)];
+  const f = cur?.t === 'file' ? cur.x : null, lk = cur?.t === 'link' ? cur.x : null;
   const pv = f && previewOf(work, f.driveId);
   const srcId = pv ? pv.driveId : (f && f.kind === 'image' ? f.driveId : null);
   const canDrive = !!f && driveViewable(f.kind);
-  const useDrive = canDrive && (!srcId || mode === 'drive');
-  const img = useDriveImage(useDrive ? null : srcId, nonce);
+  const isPdf = !!f && f.kind === 'pdf';
+  const pdfInApp = isPdf && mode !== 'drive' && (+f.size || 0) <= PDF_MAX; // PDF: todas las páginas dentro de la app
+  const useDrive = canDrive && !pdfInApp && (!srcId || mode === 'drive' || isPdf);
+  const img = useDriveImage(useDrive || pdfInApp ? null : srcId, nonce);
 
   useEffect(() => { setFi(0); setMode('auto'); }, [work?.id]);
   useEffect(() => { setImgErr(false); }, [f?.driveId, mode]);
@@ -95,7 +120,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
   const go = useCallback(d => { const n = index + d; if (n >= 0 && n < works.length) onIndex(n); }, [index, works.length, onIndex]);
   useEffect(() => {
     const k = e => {
-      if (modalRef.current) return;
+      if (modalRef.current || blockRef.current) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) { if (e.key === 'Escape') e.target.blur(); return; } // escribiendo un comentario: las flechas y Esc no deben mover el visor
       if (e.key === 'Escape') onClose(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
     };
@@ -117,6 +142,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
     a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
   });
   const reconnect = () => run('rc', async () => setNonce(n => n + 1));
+  const removeLinkNow = () => { if (!confirm(`¿Quitar el enlace a ${hostOf(lk.url)} de este trabajo?`)) return; run('dell', async () => { await removeLink(uid, work, lk.id); setFi(0); toast('Enlace quitado'); }); };
   const removeFile = () => { if (!confirm(`¿Quitar «${f.name}» de este trabajo?\n\nSe manda a la papelera de Drive.`)) return; run('del', async () => { await deleteWorkFile(uid, work, f.driveId); setFi(0); toast('Archivo quitado'); }); };
   const removeWork = () => { if (!confirm(`¿Eliminar el trabajo «${work.title}» con todos sus archivos?\n\nLa carpeta se manda a la papelera de Drive.`)) return; run('delw', async () => { await deleteWork(uid, work); toast('Trabajo eliminado'); }); };
 
@@ -136,8 +162,13 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
           {index > 0 && <button className="lib-v-nav l" onClick={() => go(-1)} aria-label="Trabajo anterior"><ChevronLeft /></button>}
           {index < works.length - 1 && <button className="lib-v-nav r" onClick={() => go(1)} aria-label="Trabajo siguiente"><ChevronRight /></button>}
 
-          {!f ? (
-            <div className="lib-v-msg"><FolderOpen /><p>Este trabajo todavía no tiene archivos.</p></div>
+          {!cur ? (
+            <div className="lib-v-msg"><FolderOpen /><p>Este trabajo todavía no tiene archivos.</p>
+              <button className="btn btn-primary btn-sm" onClick={() => onAdd?.(work)}><Plus />Agregar archivo o enlace</button></div>
+          ) : lk ? (
+            <WebFrame lk={lk} />
+          ) : pdfInApp ? (
+            <PdfPages key={f.driveId} id={f.driveId} nonce={nonce} onFallback={() => setMode('drive')} onRetry={reconnect} />
           ) : useDrive ? (
             <iframe key={f.driveId} className="lib-v-frame" title={f.name} src={previewUrl(f.driveId, accountEmail)} allow="autoplay" />
           ) : srcId ? (
@@ -174,19 +205,30 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
           <GradePanel root={root} work={work} />
 
           <div className="lib-v-sec">
-            <h4>Archivos ({files.length})</h4>
+            <h4>Archivos y enlaces ({items.length})</h4>
             <ul className="lib-v-files">
-              {files.map((x, i) => (
-                <li key={x.driveId}><button className={x === f ? 'on' : ''} onClick={() => { setFi(i); setMode('auto'); }}>
-                  <KindIcon kind={x.kind} /><span><strong title={x.name}>{x.name}</strong><small>{KIND_LABEL[x.kind]} · {fmtSize(x.size)}</small></span>
+              {items.map((it, i) => it.t === 'file' ? (
+                <li key={it.x.driveId}><button className={it === cur ? 'on' : ''} onClick={() => { setFi(i); setMode('auto'); }}>
+                  <KindIcon kind={it.x.kind} /><span><strong title={it.x.name}>{it.x.name}</strong><small>{KIND_LABEL[it.x.kind]} · {fmtSize(it.x.size)}</small></span>
+                </button></li>
+              ) : (
+                <li key={it.x.id}><button className={it === cur ? 'on' : ''} onClick={() => { setFi(i); setMode('auto'); }}>
+                  <KindIcon kind="web" /><span><strong title={it.x.url}>{it.x.title || hostOf(it.x.url)}</strong><small>Página web · {hostOf(it.x.url)}</small></span>
                 </button></li>
               ))}
             </ul>
+            <button className="btn btn-secondary btn-sm lib-add" onClick={() => onAdd?.(work)}><Plus />Agregar archivo o enlace</button>
+            {lk && (
+              <div className="lib-v-row">
+                <a className="btn btn-primary btn-sm" href={lk.url} target="_blank" rel="noopener noreferrer"><ExternalLink />Abrir página</a>
+              </div>
+            )}
             {f && (
               <div className="lib-v-row">
                 <button className="btn btn-primary btn-sm" onClick={download} disabled={busy === 'dl'}>{busy === 'dl' ? <RefreshCw className="spin" /> : <Download />}Descargar original</button>
                 <a className="btn btn-secondary btn-sm" href={fileUrl(f.driveId, accountEmail)} target="_blank" rel="noreferrer"><ExternalLink />Abrir en Drive</a>
-                {canDrive && srcId && <button className="btn btn-secondary btn-sm" onClick={() => setMode(useDrive ? 'auto' : 'drive')}>{useDrive ? 'Ver primera página' : 'Ver completo'}</button>}
+                {isPdf && <button className="btn btn-secondary btn-sm" onClick={() => setMode(mode === 'drive' ? 'auto' : 'drive')}>{mode === 'drive' || !pdfInApp ? 'Ver aquí' : 'Ver con visor de Drive'}</button>}
+                {canDrive && !isPdf && srcId && <button className="btn btn-secondary btn-sm" onClick={() => setMode(useDrive ? 'auto' : 'drive')}>{useDrive ? 'Ver primera página' : 'Ver completo'}</button>}
               </div>
             )}
           </div>
@@ -195,6 +237,7 @@ export default function LibraryViewer({ works, index, onIndex, onClose, uid, roo
 
           <div className="lib-v-sec danger">
             {f && <button className="btn btn-danger-soft btn-sm" onClick={removeFile} disabled={!!busy}><Trash2 />Quitar este archivo</button>}
+            {lk && <button className="btn btn-danger-soft btn-sm" onClick={removeLinkNow} disabled={!!busy}><Trash2 />Quitar este enlace</button>}
             <button className="btn btn-danger-soft btn-sm" onClick={removeWork} disabled={!!busy}><Trash2 />Eliminar trabajo</button>
           </div>
         </aside>

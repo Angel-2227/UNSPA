@@ -44,7 +44,7 @@ export default function LibraryBrowse({ works, plan, onOpen, onUpload, focus }) 
   const active = !!(q || kind || tag || semF || subF);
   const nq = norm(useDeferredValue(q));
   // Texto de búsqueda de cada trabajo, calculado una sola vez por cambio de datos (no en cada tecla)
-  const hay = useMemo(() => new Map(works.map(w => [w.id, norm([w.title, w.subjectName, ...(w.tags || []), ...originals(w).map(f => f.name)].join(' '))])), [works]);
+  const hay = useMemo(() => new Map(works.map(w => [w.id, norm([w.title, w.subjectName, ...(w.tags || []), ...originals(w).map(f => f.name), ...(w.links || []).map(l => `${l.title} ${l.url}`)].join(' '))])), [works]);
   const results = useMemo(() => works.filter(w =>
     (!semF || String(w.semester) === semF) && (!subF || String(w.subjectId) === subF) &&
     (!kind || kindsOf(w).includes(kind)) && (!tag || (w.tags || []).includes(tag)) &&

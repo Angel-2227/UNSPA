@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus } from 'lucide-react';
+import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus, Globe, Plus } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { toast } from '../ui.jsx';
 import { careerData } from '../lib/double';
 import { ensureToken, isConnected } from '../lib/drive';
-import { addFilesToWork, cortesOf, semFolderName, cleanName } from '../lib/library';
+import { addFilesToWork, cortesOf, semFolderName, cleanName, normalizeUrl, hostOf } from '../lib/library';
 import { kindOf, fmtSize, KIND_LABEL } from '../lib/previews';
 import { KindIcon } from './LibraryBits.jsx';
 
@@ -16,8 +16,12 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
   const plan = useMemo(() => careerData(root, career).studyPlan || {}, [root, career]);
   const sems = Object.keys(plan).filter(n => plan[n].subjects?.length).sort((a, b) => a - b);
   const [items, setItems] = useState([]);
-  const [pick, setPick] = useState(preset ? `${preset.sem}|${preset.subId}` : '');
-  const [title, setTitle] = useState('');
+  // Si viene de un trabajo ya subido (preset.workId), los archivos se agregan a ESE trabajo: materia y título quedan fijos
+  const target = preset?.workId ? works.find(w => w.id === preset.workId) : null;
+  const [pick, setPick] = useState(preset && !target ? `${preset.sem}|${preset.subId}` : '');
+  const [title, setTitle] = useState(target ? target.title : '');
+  const [links, setLinks] = useState([]);
+  const [linkText, setLinkText] = useState('');
   const [tagText, setTagText] = useState('');
   const [tags, setTags] = useState([]);
   const [compId, setCompId] = useState('');
@@ -26,9 +30,9 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
   const input = useRef(null), ctl = useRef(null);
   const [drag, setDrag] = useState(false);
 
-  const [sem, subId] = pick.split('|');
-  const subject = plan[sem]?.subjects.find(x => String(x.id) === subId);
-  const cortes = useMemo(() => cortesOf(root, career, sem, subject), [root, career, sem, subject]);
+  const [sem, subId] = target ? [String(target.semester), String(target.subjectId)] : pick.split('|');
+  const subject = plan[sem]?.subjects.find(x => String(x.id) === subId) || (target ? { id: target.subjectId, name: target.subjectName } : undefined);
+  const cortes = useMemo(() => (target ? [] : cortesOf(root, career, sem, subject)), [root, career, sem, subject, target]);
   const sameSubject = works.filter(w => String(w.subjectId) === String(subId) && (w.career || 'main') === career);
   const allTags = useMemo(() => [...new Set(works.flatMap(w => w.tags || []))].sort(), [works]);
   const existing = sameSubject.find(w => w.title.toLowerCase() === cleanName(title).toLowerCase());
@@ -36,24 +40,37 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
   const add = list => setItems(a => [...a, ...[...list].map(mk)]);
   const patch = (i, p) => setItems(a => a.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const addTag = t => { const v = t.trim().replace(/^#/, '').slice(0, 30); if (v && !tags.includes(v)) setTags(a => [...a, v]); setTagText(''); };
-  const ready = !!subject && title.trim() && items.some(x => x.status === 'idle' || x.status === 'error');
+  const addLink = () => {
+    const u = normalizeUrl(linkText);
+    if (!u) { toast('Ese enlace no parece válido. Ejemplo: https://mipagina.com', 'error'); return false; }
+    if (!links.some(l => l.url === u)) setLinks(a => [...a, { url: u, title: hostOf(u) }]);
+    setLinkText(''); return true;
+  };
+  const ready = !!subject && title.trim() && (items.some(x => x.status === 'idle' || x.status === 'error') || links.length > 0 || linkText.trim());
 
   const start = async () => {
     setResult(null);
     // Lo primero, dentro del toque: si el token venció, esto puede abrir el popup de Google
     try { if (!isConnected()) await ensureToken(accountEmail); } catch (e) { toast(e.message, 'error'); return; }
+    let finalLinks = links;
+    if (linkText.trim()) { // enlace escrito pero sin confirmar: se incluye
+      const u = normalizeUrl(linkText);
+      if (!u) { toast('Ese enlace no parece válido. Ejemplo: https://mipagina.com', 'error'); return; }
+      if (!links.some(l => l.url === u)) finalLinks = [...links, { url: u, title: hostOf(u) }];
+      setLinks(finalLinks); setLinkText('');
+    }
     const pending = items.map((x, i) => [x, i]).filter(([x]) => x.status === 'idle' || x.status === 'error');
     const files = pending.map(([x]) => x.file), idx = pending.map(([, i]) => i);
     setRunning(true); ctl.current = new AbortController();
     const finalTags = tagText.trim() ? [...new Set([...tags, tagText.trim().replace(/^#/, '')])] : tags;
     try {
       const r = await addFilesToWork({
-        uid, cfg, root, career, sem, subject, title, tags: finalTags, files, signal: ctl.current.signal,
+        uid, cfg, root, career, sem, subject, title, tags: finalTags, files, links: finalLinks, work: target || null, signal: ctl.current.signal,
         component: cortes.find(c => c.id === compId) || null,
         onItem: (i, p) => patch(idx[i], p)
       });
       setResult(r);
-      if (r.hasThumb) toast('Archivos subidos');
+      if (!files.length) toast('Enlace guardado'); else if (r.hasThumb) toast('Archivos subidos');
     } catch (e) { toast(e?.message || 'No se pudo subir.', 'error'); }
     finally { setRunning(false); }
   };
@@ -65,12 +82,12 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
   const full = items.some(x => x.status === 'error' && /lleno/i.test(x.msg));
   const failed = items.filter(x => x.status === 'error').length;
   const done = items.filter(x => x.status === 'done').length;
-  const finished = !running && done > 0 && !items.some(x => x.status === 'idle' || x.status === 'uploading' || x.status === 'preparing');
+  const finished = !running && (done > 0 || (!!result && items.length === 0)) && !items.some(x => x.status === 'idle' || x.status === 'uploading' || x.status === 'preparing');
 
   return (
-    <Modal title="Subir trabajo" subtitle="Los archivos quedan en tu Google Drive, dentro de la carpeta de la materia" onClose={() => { if (!running || confirm('Hay una subida en curso. ¿Cancelarla?')) { ctl.current?.abort(); onClose(); } }} wide={640}>
+    <Modal title={target ? 'Agregar a este trabajo' : 'Subir trabajo'} subtitle={target ? `«${target.title}» · ${target.subjectName}` : 'Los archivos quedan en tu Google Drive, dentro de la carpeta de la materia'} z={1300} onClose={() => { if (!running || confirm('Hay una subida en curso. ¿Cancelarla?')) { ctl.current?.abort(); onClose(); } }} wide={640}>
       <div className="lib-up">
-        <div className="form-group">
+        {!target && <><div className="form-group">
           <label className="form-label">Materia</label>
           <select className="form-control" value={pick} disabled={running} onChange={e => { setPick(e.target.value); setCompId(''); }}>
             <option value="">Elige una materia…</option>
@@ -87,7 +104,7 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
           <input className="form-control" list="lib-titles" placeholder="ej: Ejercicio estético 2 – Cartografía" value={title} disabled={running} onChange={e => setTitle(e.target.value)} />
           <datalist id="lib-titles">{sameSubject.map(w => <option key={w.id} value={w.title} />)}</datalist>
           {existing && <small className="lib-hint">Ya existe este trabajo: los archivos se agregan a él.</small>}
-        </div>
+        </div></>}
 
         {cortes.length > 0 && (
           <div className="form-group">
@@ -109,6 +126,17 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
               onBlur={() => tagText.trim() && addTag(tagText)} />
             <datalist id="lib-alltags">{allTags.map(t => <option key={t} value={t} />)}</datalist>
           </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Enlace a una página web <span className="lib-opt">(opcional)</span></label>
+          {links.length > 0 && <ul className="lib-linklist">{links.map(l => <li key={l.url}><Globe /><span title={l.url}>{l.title}<small>{l.url}</small></span><button type="button" className="icon-btn" aria-label="Quitar enlace" disabled={running} onClick={() => setLinks(a => a.filter(x => x !== l))}><X /></button></li>)}</ul>}
+          <div className="lib-linkrow">
+            <input className="form-control" type="url" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="https://mi-pagina.com" value={linkText} disabled={running}
+              onChange={e => setLinkText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
+            <button type="button" className="btn btn-secondary" disabled={running || !linkText.trim()} onClick={addLink}><Plus />Agregar</button>
+          </div>
+          <small className="lib-hint">Para trabajos que son una página web: sube sus archivos arriba y pega aquí el link para verla desde el visor.</small>
         </div>
 
         <div className={'lib-drop' + (drag ? ' on' : '')}
@@ -151,7 +179,7 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
         {finished && result && !result.hasThumb && (
           <div className="lib-callout">
             <ImagePlus />
-            <div><strong>Este trabajo aún no tiene miniatura</strong><small>No se pudo generar una con estos archivos. Elige tú una imagen o PDF exportado.</small></div>
+            <div><strong>Este trabajo aún no tiene miniatura</strong><small>{items.length ? 'No se pudo generar una con estos archivos.' : 'Un trabajo con solo enlace no tiene miniatura automática.'} Elige tú una imagen o PDF exportado.</small></div>
             <button className="btn btn-primary btn-sm" onClick={() => { onNeedThumb(result.workId); onClose(); }}>Elegir miniatura</button>
           </div>
         )}
@@ -161,7 +189,7 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
             ? <button className="btn btn-secondary" onClick={() => ctl.current?.abort()}>Cancelar subida</button>
             : finished && !failed
               ? <button className="btn btn-primary" onClick={onClose}>Listo</button>
-              : <button className="btn btn-primary" disabled={!ready} onClick={start}>{failed ? <><RotateCcw />Reintentar los que fallaron</> : <><CloudUpload />Subir {items.length || ''} {items.length === 1 ? 'archivo' : 'archivos'}</>}</button>}
+              : <button className="btn btn-primary" disabled={!ready} onClick={start}>{failed ? <><RotateCcw />Reintentar los que fallaron</> : <>{items.length || !(links.length || linkText.trim()) ? <><CloudUpload />Subir {items.length || ''} {items.length === 1 ? 'archivo' : 'archivos'}</> : <><Globe />Guardar enlace</>}</>}</button>}
         </div>
       </div>
     </Modal>

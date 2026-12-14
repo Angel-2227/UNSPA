@@ -16,7 +16,7 @@ const AUDIO = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac']);
 
 export const KIND_LABEL = {
   image: 'Imagen', pdf: 'PDF', psd: 'PSD', ai: 'AI', raw: 'RAW', office: 'Office',
-  affinity: 'Affinity', video: 'Video', audio: 'Audio', other: 'Otro'
+  affinity: 'Affinity', video: 'Video', audio: 'Audio', web: 'Página web', other: 'Otro'
 };
 
 export function kindOf(file) {

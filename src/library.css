@@ -133,7 +133,9 @@
 .lib-v-nav.l { left: 10px; } .lib-v-nav.r { right: 10px; }
 .lib-zoom { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .lib-zoom:active { cursor: grabbing; }
-.lib-zoom img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; will-change: transform; -webkit-user-drag: none; }
+/* La imagen llena el visor y se ajusta sola (contain): al abrir un archivo se ve completo, sin zoom manual */
+.lib-zoom { position: relative; }
+.lib-zoom img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: center; will-change: transform; -webkit-user-drag: none; }
 .lib-zoom-ctl { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.65); font-size: .78rem; }
 .lib-zoom-ctl button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
 .lib-zoom-ctl button:hover { background: rgba(255,255,255,.14); }
@@ -265,4 +267,37 @@
   .lib-v-grab { display: none; }
   .lib-v-head { padding-block: 4px; }
   .lib-v-btn { width: 36px; height: 36px; }
+}
+
+/* ── Enlaces web, PDF multipágina y «agregar» ── */
+.lib-kind.k-web { background: rgba(66,165,245,.16); color: #1e88e5; }
+.lib-add { align-self: flex-start; }
+.lib-linkrow { display: flex; gap: 8px; }
+.lib-linkrow .form-control { flex: 1; min-width: 0; }
+.lib-linklist { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lib-linklist li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--card-border); border-radius: var(--r-md); background: var(--bg-secondary); }
+.lib-linklist li > svg { flex: none; width: 18px; height: 18px; color: var(--unal-green); }
+.lib-linklist span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .86rem; font-weight: 600; }
+.lib-linklist small { font-weight: 400; color: var(--text-secondary); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lib-web { width: 100%; height: 100%; display: flex; flex-direction: column; background: #fff; color: #1b1f1b; }
+.lib-web-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #151a15; color: #f1f4f1; }
+.lib-web-bar > svg { flex: none; width: 18px; height: 18px; color: #64b5f6; }
+.lib-web-bar > span { flex: 1; min-width: 0; font-size: .86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-web-bar .btn { flex: none; background: rgba(255,255,255,.08); color: #f1f4f1; border-color: rgba(255,255,255,.18); }
+.lib-web .lib-v-frame { flex: 1; min-height: 0; }
+.lib-web-hint { margin: 0; padding: 6px 12px; background: #151a15; color: rgba(255,255,255,.6); font-size: .74rem; line-height: 1.4; }
+
+.lib-pdf { position: relative; width: 100%; height: 100%; }
+.lib-pdf-scroll { width: 100%; height: 100%; overflow: auto; background: #0e120e; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.lib-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 12px 76px; min-width: max-content; }
+.lib-pdf-page { flex: none; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.5); }
+.lib-pdf-page canvas { display: block; background: #fff; }
+@media (max-width: 600px) {
+  .lib-web-bar .btn span, .lib-web-bar .btn { font-size: .78rem; }
+  .lib-web-bar { flex-wrap: wrap; }
+  .lib-linkrow { flex-direction: column; }
+  .lib-linkrow .btn { width: 100%; justify-content: center; }
+  .lib-pdf-pages { padding: 8px 8px 76px; }
+  .lib-add { width: 100%; justify-content: center; }
 }

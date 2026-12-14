@@ -201,7 +201,8 @@ export default function Library({ root, user, jump }) {
 
       {viewer && vList.length > 0 && (
         <LibraryViewer works={vList} index={vIndex} onIndex={n => setViewer(v => ({ ...v, cur: vList[n].id }))} onClose={() => setViewer(null)}
-          uid={uid} root={root} accountEmail={knownEmail} onReconnect={reconnect} />
+          uid={uid} root={root} accountEmail={knownEmail} onReconnect={reconnect} blocked={!!upload || rebuild}
+          onAdd={w => startUpload({ workId: w.id, sem: String(w.semester), subId: String(w.subjectId) })} />
       )}
 
       {rebuild && <LibraryRebuild uid={uid} root={root} works={works || []} accountEmail={knownEmail} onClose={() => setRebuild(false)} />}
