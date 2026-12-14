@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus, Globe, Plus } from 'lucide-react';
+import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus, Globe, Plus, RefreshCw } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { toast } from '../ui.jsx';
 import { careerData } from '../lib/double';
 import { ensureToken, isConnected } from '../lib/drive';
 import { addFilesToWork, cortesOf, semFolderName, cleanName, normalizeUrl, hostOf } from '../lib/library';
 import { kindOf, fmtSize, KIND_LABEL } from '../lib/previews';
+import { getLinkPreview } from '../lib/linkPreview';
 import { KindIcon } from './LibraryBits.jsx';
 
 let seq = 0;
@@ -40,10 +41,12 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
   const add = list => setItems(a => [...a, ...[...list].map(mk)]);
   const patch = (i, p) => setItems(a => a.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const addTag = t => { const v = t.trim().replace(/^#/, '').slice(0, 30); if (v && !tags.includes(v)) setTags(a => [...a, v]); setTagText(''); };
+  // Al agregar un enlace se pide su vista previa en el acto, para verla antes de subir
+  const fetchPv = u => getLinkPreview(u).then(pv => setLinks(a => a.map(l => (l.url === u ? { ...l, pv: { status: pv.thumb ? 'ok' : 'none', ...pv } } : l))));
   const addLink = () => {
     const u = normalizeUrl(linkText);
     if (!u) { toast('Ese enlace no parece válido. Ejemplo: https://mipagina.com', 'error'); return false; }
-    if (!links.some(l => l.url === u)) setLinks(a => [...a, { url: u, title: hostOf(u) }]);
+    if (!links.some(l => l.url === u)) { setLinks(a => [...a, { url: u, title: hostOf(u), pv: { status: 'loading' } }]); fetchPv(u); }
     setLinkText(''); return true;
   };
   const ready = !!subject && title.trim() && (items.some(x => x.status === 'idle' || x.status === 'error') || links.length > 0 || linkText.trim());
@@ -56,7 +59,7 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
     if (linkText.trim()) { // enlace escrito pero sin confirmar: se incluye
       const u = normalizeUrl(linkText);
       if (!u) { toast('Ese enlace no parece válido. Ejemplo: https://mipagina.com', 'error'); return; }
-      if (!links.some(l => l.url === u)) finalLinks = [...links, { url: u, title: hostOf(u) }];
+      if (!links.some(l => l.url === u)) finalLinks = [...links, { url: u, title: hostOf(u), pv: { status: 'loading' } }];
       setLinks(finalLinks); setLinkText('');
     }
     const pending = items.map((x, i) => [x, i]).filter(([x]) => x.status === 'idle' || x.status === 'error');
@@ -130,13 +133,18 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
 
         <div className="form-group">
           <label className="form-label">Enlace a una página web <span className="lib-opt">(opcional)</span></label>
-          {links.length > 0 && <ul className="lib-linklist">{links.map(l => <li key={l.url}><Globe /><span title={l.url}>{l.title}<small>{l.url}</small></span><button type="button" className="icon-btn" aria-label="Quitar enlace" disabled={running} onClick={() => setLinks(a => a.filter(x => x !== l))}><X /></button></li>)}</ul>}
+          {links.length > 0 && <ul className="lib-linklist">{links.map(l => (
+            <li key={l.url} className="has-pv">
+              <span className="lib-link-pv">{l.pv?.thumb ? <img src={l.pv.thumb} alt="" /> : l.pv?.status === 'loading' ? <RefreshCw className="spin" /> : <Globe />}</span>
+              <span title={l.url}>{l.pv?.title || l.title}<small>{l.pv?.status === 'loading' ? 'Buscando la vista previa…' : l.pv?.status === 'none' ? `Sin vista previa${l.pv.reason ? `: ${l.pv.reason}` : ''} (se puede generar después desde el visor)` : l.url}</small></span>
+              <button type="button" className="icon-btn" aria-label="Quitar enlace" disabled={running} onClick={() => setLinks(a => a.filter(x => x !== l))}><X /></button>
+            </li>))}</ul>}
           <div className="lib-linkrow">
             <input className="form-control" type="url" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="https://mi-pagina.com" value={linkText} disabled={running}
               onChange={e => setLinkText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
             <button type="button" className="btn btn-secondary" disabled={running || !linkText.trim()} onClick={addLink}><Plus />Agregar</button>
           </div>
-          <small className="lib-hint">Para trabajos que son una página web: sube sus archivos arriba y pega aquí el link para verla desde el visor.</small>
+          <small className="lib-hint">Para trabajos que son una página web: pega aquí el link y se guarda con su vista previa para verla desde la galería y el visor.</small>
         </div>
 
         <div className={'lib-drop' + (drag ? ' on' : '')}

@@ -123,7 +123,7 @@
 .lib-v-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .lib-v-btn:hover, .lib-v-btn[aria-pressed="true"] { background: rgba(255,255,255,.12); }
 .lib-v-body { flex: 1; min-height: 0; display: flex; position: relative; }
-.lib-v-stage { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; overflow: hidden; }
+.lib-v-stage { flex: 1; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: center; overflow: hidden; }
 .lib-v-frame { width: 100%; height: 100%; border: 0; background: #fff; }
 .lib-v-msg { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; text-align: center; max-width: 360px; color: rgba(255,255,255,.75); }
 .lib-v-msg svg { width: 32px; height: 32px; }
@@ -131,15 +131,25 @@
 .lib-v-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; }
 .lib-v-nav:hover { background: rgba(0,0,0,.8); }
 .lib-v-nav.l { left: 10px; } .lib-v-nav.r { right: 10px; }
-.lib-zoom { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
-.lib-zoom:active { cursor: grabbing; }
-/* La imagen llena el visor y se ajusta sola (contain): al abrir un archivo se ve completo, sin zoom manual */
-.lib-zoom { position: relative; }
-.lib-zoom img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: center; will-change: transform; -webkit-user-drag: none; }
-.lib-zoom-ctl { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.65); font-size: .78rem; }
-.lib-zoom-ctl button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
-.lib-zoom-ctl button:hover { background: rgba(255,255,255,.14); }
-.lib-zoom-ctl span { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Zoom y desplazamiento: el contenido se ve ENTERO al abrir; rueda = zoom, clic derecho + arrastrar = mover */
+.lib-zoomwrap { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.lib-zoom { position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; overscroll-behavior: contain; }
+.lib-zoom.can-pan { cursor: grab; }
+.lib-zoom.panning { cursor: grabbing; }
+.lib-zoom-inner { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: center; will-change: transform; }
+.lib-zoom-inner img { display: block; max-width: none; -webkit-user-drag: none; user-select: none; }
+.lib-zoom-hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 2; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.7); color: #fff; font-size: .76rem; white-space: nowrap; pointer-events: none; opacity: 0; animation: libhint 4.5s .4s ease both; display: none; }
+@media (pointer: fine) { .lib-zoom-hint { display: block; } }
+@keyframes libhint { 0% { opacity: 0; } 12%, 78% { opacity: 1; } 100% { opacity: 0; } }
+.lib-zoom-bar { color: #fff; flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 2px; padding: 6px 8px; padding-bottom: max(6px, env(safe-area-inset-bottom)); background: #151a15; border-top: 1px solid rgba(255,255,255,.08); font-size: .8rem; overflow-x: auto; scrollbar-width: none; }
+.lib-zoom-bar::-webkit-scrollbar { display: none; }
+.lib-zoom-bar > :first-child { margin-left: auto; } .lib-zoom-bar > :last-child { margin-right: auto; } /* centrado, pero sin recortar el inicio si no cabe */
+.lib-zoom-bar button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
+.lib-zoom-bar button:hover:not(:disabled) { background: rgba(255,255,255,.14); }
+.lib-zoom-bar button:disabled { opacity: .35; cursor: default; }
+.lib-zoom-bar button svg { width: 20px; height: 20px; }
+.lib-zoom-pct { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
+.lib-zoom-sep { flex: none; width: 1px; height: 22px; margin: 0 6px; background: rgba(255,255,255,.18); }
 
 /* Panel lateral del visor */
 .lib-v-panel { display: none; width: 350px; flex: none; overflow-y: auto; border-left: 1px solid rgba(255,255,255,.08); background: #151a15; padding-bottom: env(safe-area-inset-bottom); }
@@ -242,7 +252,6 @@
   .lib-v-row .btn { flex: 1 1 auto; justify-content: center; }
   /* 16 px evita que el celular haga zoom al tocar un campo */
   .lib-search input, .lib-tagbox input, .lib-cmt-in { font-size: 16px; }
-  .lib-zoom-ctl { bottom: 10px; }
   .lib-cmt-new .btn { width: 100%; justify-content: center; }
 }
 @media (max-width: 360px) {
@@ -252,7 +261,7 @@
 /* Dedos: objetivos de toque cómodos y sin efectos de ratón que se quedan pegados */
 @media (pointer: coarse) {
   .lib-v-btn { width: 44px; height: 44px; }
-  .lib-zoom-ctl button { width: 40px; height: 40px; }
+  .lib-zoom-bar button { width: 42px; height: 42px; }
   .lib-cmt-foot button { width: 40px; height: 40px; }
   .lib-pill { min-height: 28px; }
   .lib-pill.compact { min-height: 22px; }
@@ -288,16 +297,40 @@
 .lib-web .lib-v-frame { flex: 1; min-height: 0; }
 .lib-web-hint { margin: 0; padding: 6px 12px; background: #151a15; color: rgba(255,255,255,.6); font-size: .74rem; line-height: 1.4; }
 
-.lib-pdf { position: relative; width: 100%; height: 100%; }
-.lib-pdf-scroll { width: 100%; height: 100%; overflow: auto; background: #0e120e; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.lib-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 12px 76px; min-width: max-content; }
-.lib-pdf-page { flex: none; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.5); }
+.lib-web-prev { flex: 1; min-height: 0; background: #0e120e; }
+.lib-link-pv { flex: none !important; width: 64px; height: 44px; border-radius: 6px; overflow: hidden; display: grid !important; place-items: center; background: var(--card-bg, #fff); border: 1px solid var(--card-border); }
+.lib-link-pv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-link-pv svg { width: 18px; height: 18px; color: var(--unal-green); }
+.lib-linklist li.has-pv small { white-space: normal; }
+.lib-auto { color: var(--unal-green); font-weight: 600; }
+.lib-auto.warn { color: #b26a00; font-weight: 500; }
+
+/* PDF: una página a la vez, ajustada a la pantalla, con barra de páginas */
+.lib-pdf { position: relative; width: 100%; height: 100%; min-width: 0; display: flex; min-height: 0; background: #0e120e; }
+.lib-pdf-stage { flex: 1; min-width: 0; height: 100%; }
+.lib-pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 2px 18px rgba(0,0,0,.55); }
 .lib-pdf-page canvas { display: block; background: #fff; }
+.lib-pdf-busy { position: absolute; right: 8px; top: 8px; width: 18px; height: 18px; color: #555; opacity: .7; }
+.lib-pdf-rail { flex: none; width: 124px; height: 100%; overflow-y: auto; padding: 10px 0 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; background: #151a15; border-right: 1px solid rgba(255,255,255,.08); overscroll-behavior: contain; scrollbar-width: thin; }
+.lib-pdf-thumb { flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: rgba(255,255,255,.7); cursor: pointer; }
+.lib-pdf-thumb-img { display: block; width: 100%; background: #fff; outline: 2px solid transparent; outline-offset: 2px; border-radius: 2px; overflow: hidden; }
+.lib-pdf-thumb canvas { display: block; width: 100%; height: 100%; }
+.lib-pdf-thumb:hover .lib-pdf-thumb-img { outline-color: rgba(255,255,255,.35); }
+.lib-pdf-thumb.on .lib-pdf-thumb-img { outline-color: #66bb6a; }
+.lib-pdf-thumb.on { color: #fff; font-weight: 700; }
+.lib-pdf-thumb small { font-size: .72rem; }
+.lib-pdf-pg { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; font-variant-numeric: tabular-nums; }
+.lib-pdf-pg input { width: 44px; height: 28px; text-align: center; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; background: rgba(255,255,255,.08); color: #fff; font: inherit; }
+.lib-pdf-pg em { font-style: normal; color: rgba(255,255,255,.7); }
+.lib-pdf-railbtn.on { background: rgba(255,255,255,.18) !important; }
 @media (max-width: 600px) {
   .lib-web-bar .btn span, .lib-web-bar .btn { font-size: .78rem; }
   .lib-web-bar { flex-wrap: wrap; }
   .lib-linkrow { flex-direction: column; }
   .lib-linkrow .btn { width: 100%; justify-content: center; }
-  .lib-pdf-pages { padding: 8px 8px 76px; }
+  .lib-zoom-pct { display: none; }
+  .lib-pdf-rail { width: 96px; }
+  .lib-pdf-thumb { width: 68px; }
+  .lib-pdf-pg input { font-size: 16px; }
   .lib-add { width: 100%; justify-content: center; }
 }

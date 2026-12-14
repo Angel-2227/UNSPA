@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FolderOpen, HardDrive, RefreshCw, Unplug, ExternalLink, TriangleAlert, CloudUpload, DatabaseBackup } from 'lucide-react';
 import { PageHeader, Seg, Empty, toast } from '../ui.jsx';
 import { careerData, careerName } from '../lib/double';
-import { hasClientId, isConnected, getSession, connectDrive, disconnectDrive, folderUrl, getAbout, tokenExpiresAt } from '../lib/drive';
+import { hasClientId, isConnected, getSession, connectDrive, disconnectDrive, folderUrl, getAbout, tokenExpiresAt, autoConnect, renewToken, probeAutoReconnect, preloadGis, canAutoReconnect, autoReconnectState } from '../lib/drive';
 import { loadConfig, saveAccount, resetConfig, ensureRoot, watchWorks, countsOf, sameCounts, syncCounts } from '../lib/library';
 import LibraryBrowse from './LibraryBrowse.jsx';
 import LibraryUpload from './LibraryUpload.jsx';
@@ -50,6 +50,11 @@ export default function Library({ root, user, jump }) {
         const c = await loadConfig(uid);
         if (!alive) return;
         cfgRef.current = c; bump();
+        preloadGis();
+        await probeAutoReconnect(); // ¿hay conexión guardada en el servidor? (antes de cualquier toque)
+        if (!alive) return;
+        // Reconexión automática: si ya había una conexión guardada, queda conectado sin tocar nada
+        if (!isConnected()) { const s = await autoConnect(); if (!alive) return; if (s) setConn({ status: 'on', ...s, at: Date.now() }); else bump(); }
         if (isConnected()) await prepareRoots(c);
       } catch (e) { if (alive) setErr(msgOf(e)); }
     })();
@@ -81,12 +86,31 @@ export default function Library({ root, user, jump }) {
   };
   const disconnect = () => { disconnectDrive(); setConn({ status: 'off' }); };
 
-  // El token de Drive dura ~1 h: al vencer, el estado pasa a «sesión vencida» con un botón de un toque para renovar
+  // El token de Drive dura ~1 h: se renueva solo 2 min antes de vencer (servidor, sin popup). Solo si no se puede, pasa a «sesión vencida».
   useEffect(() => {
     if (conn.status !== 'on') return undefined;
-    const t = setTimeout(() => setConn(c => (isConnected() ? { ...c } : { ...c, status: 'off', expired: true })), Math.max(1000, tokenExpiresAt() - Date.now() - 15000));
+    const left = tokenExpiresAt() - Date.now();
+    const wait = left > 125000 ? left - 120000 : Math.max(1000, Math.min(20000, left - 5000));
+    const t = setTimeout(async () => {
+      const ok = await renewToken();
+      setConn(c => (ok || isConnected() ? { ...c, at: Date.now() } : { ...c, status: 'off', expired: true }));
+    }, wait);
     return () => clearTimeout(t);
   }, [conn]);
+  // Al volver a la pestaña (o recuperar internet) tras dormir el equipo, los temporizadores se pausan: reconecta aquí
+  const connRef = useRef(conn); connRef.current = conn;
+  useEffect(() => {
+    const back = async () => {
+      if (document.visibilityState === 'hidden' || isConnected()) return;
+      const c = connRef.current;
+      if (c.status !== 'on' && !c.expired && !canAutoReconnect()) return;
+      const s = await autoConnect();
+      if (s) setConn(x => ({ ...x, ...s, status: 'on', expired: false, at: Date.now() }));
+      else if (c.status === 'on') setConn(x => ({ ...x, status: 'off', expired: true }));
+    };
+    document.addEventListener('visibilitychange', back); addEventListener('online', back); addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); removeEventListener('online', back); removeEventListener('focus', back); };
+  }, []);
   // Cuota de Drive al día después de subir o borrar
   const refreshQuota = () => { if (isConnected()) getAbout().then(a => setConn(c => (c.status === 'on' ? { ...c, quota: a.storageQuota || c.quota } : c))).catch(() => {}); };
 
@@ -101,6 +125,8 @@ export default function Library({ root, user, jump }) {
   // Para el visor y el selector de miniatura: reconectar sin selector de cuenta; falla si es otra cuenta
   const reconnect = async () => {
     const c = cfgRef.current || await loadConfig(uid);
+    const auto = await autoConnect(); // primero sin popup
+    if (auto) { setConn({ status: 'on', ...auto, at: Date.now() }); return; }
     const s = await connectDrive({ chooseAccount: false, hint: c.accountEmail });
     if (c.accountEmail && s.email && c.accountEmail.toLowerCase() !== s.email.toLowerCase()) {
       disconnectDrive(); setConn({ status: 'off' });
@@ -111,7 +137,11 @@ export default function Library({ root, user, jump }) {
 
   // El botón de subir también conecta si hace falta (todo dentro del mismo toque)
   const startUpload = async preset => {
-    if (!isConnected() && !(await connect(!knownEmail))) return;
+    if (!isConnected()) {
+      const auto = canAutoReconnect() ? await autoConnect() : null; // sin popup si hay conexión guardada
+      if (auto) setConn({ status: 'on', ...auto, at: Date.now() });
+      else if (!(await connect(!knownEmail))) return;
+    }
     setUpload({ preset: preset || null });
   };
 
@@ -160,6 +190,8 @@ export default function Library({ root, user, jump }) {
               <div className="lib-status-txt">
                 <strong>{conn.email}</strong>
                 {quota?.limit && <small>{gb(+quota.usage)} de {gb(+quota.limit)} GB usados (compartidos con Gmail y Fotos)</small>}
+                {autoReconnectState() === 'on' && <small className="lib-auto">Reconexión automática activada</small>}
+                {autoReconnectState() === 'ready' && <small className="lib-auto warn">Reconexión automática pendiente: toca «Cambiar cuenta», elige la misma cuenta y acepta el permiso una vez más.</small>}
               </div>
               <div className="lib-actions">
                 {rootId && <a className="btn btn-secondary btn-sm" href={folderUrl(rootId)} target="_blank" rel="noreferrer"><ExternalLink />Abrir en Drive</a>}
@@ -173,7 +205,7 @@ export default function Library({ root, user, jump }) {
               <HardDrive />
               <div className="lib-status-txt">
                 <strong>{conn.expired ? 'La sesión de Drive venció' : 'Drive desconectado'}</strong>
-                <small>{conn.expired ? 'Google cierra la sesión cada hora por seguridad. Toca «Reconectar» y sigues donde estabas.' : `Ves tus miniaturas sin conexión. Para subir o abrir originales, reconecta${knownEmail ? ` (${knownEmail})` : ''}.`}</small>
+                <small>{conn.expired ? 'No se pudo renovar la sesión automáticamente. Toca «Reconectar» y sigues donde estabas.' : `Ves tus miniaturas sin conexión. Para subir o abrir originales, reconecta${knownEmail ? ` (${knownEmail})` : ''}.`}</small>
               </div>
               <div className="lib-actions">
                 <button className="btn btn-primary btn-sm" disabled={busy === 'connect'} onClick={() => connect(!knownEmail)}>{busy === 'connect' ? 'Conectando…' : 'Reconectar'}</button>

@@ -17,6 +17,7 @@ import { norm } from './plan';
 import { careerData } from './double';
 import { ensureGrades, entryOf, subjectAvg, has_ } from './grades';
 import { makeThumbs, isSmallWebImage } from './previews';
+import { getLinkPreview } from './linkPreview';
 
 export const ROOT_NAME_MAIN = 'Biblioteca Diseño UNSPA';
 export const rootName = (root, career) => career === 'second'
@@ -225,6 +226,35 @@ export function normalizeUrl(input) {
   try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null; } catch { return null; }
 }
 
+// Guarda la vista previa de una página web: sube la imagen grande a la carpeta preview/ del trabajo (role «preview», forId = id del enlace)
+// y deja la miniatura en el trabajo si todavía no tenía. `pv` viene de getLinkPreview(). Devuelve true si el trabajo quedó con miniatura.
+export async function attachLinkPreview({ uid, work, link, pv }) {
+  if (!pv?.thumb || !pv?.previewBlob) return false;
+  const ref = workRef(uid, work.id), cur = (await getDoc(ref)).data() || {};
+  const parent = work.folders?.preview || cur.folders?.preview;
+  if (!parent) throw new Error('No se encontró la carpeta de vistas previas del trabajo.');
+  const host = hostOf(link.url).replace(/[^a-z0-9.-]/gi, '');
+  const up = await uploadFile({
+    file: pv.previewBlob, name: `web-${host}-${link.id}.jpg`, parentId: parent,
+    appProperties: { sem: String(cur.semester ?? work.semester), sub: String(cur.subjectId ?? work.subjectId), work: clipB(cur.title || work.title, 50), role: 'preview', forId: link.id, kind: 'web' }
+  });
+  const entry = { driveId: up.id, name: up.name, mime: 'image/jpeg', size: pv.previewBlob.size, role: 'preview', kind: 'image', forId: link.id };
+  const old = (cur.files || []).filter(x => x.role === 'preview' && x.forId === link.id);
+  let setThumb = false;
+  await runTransaction(db, async tx => {
+    const s2 = await tx.get(ref); if (!s2.exists()) throw new Error('El trabajo ya no existe.');
+    const d = s2.data(), patch = {
+      files: [...(d.files || []).filter(x => !(x.role === 'preview' && x.forId === link.id)), entry],
+      links: (d.links || []).map(l => (l.id === link.id && pv.title && (!l.title || l.title === hostOf(l.url)) ? { ...l, title: pv.title.slice(0, 120) } : l)),
+      updatedAt: Date.now()
+    };
+    if (!d.thumb || (!d.thumbIsCustom && d.thumbFileId === link.id)) { Object.assign(patch, { thumb: pv.thumb, thumbIsCustom: false, previewDriveId: up.id, thumbFileId: link.id }); setThumb = true; }
+    tx.update(ref, patch);
+  });
+  old.forEach(o => trashFile(o.driveId).catch(() => {})); // la anterior, a la papelera
+  return setThumb || !!cur.thumb;
+}
+
 // `work` (opcional): agrega a ESE trabajo usando sus carpetas guardadas (así no depende de que el título siga igual).
 export async function addFilesToWork({ uid, cfg, root, career, sem, subject, title, tags = [], links = [], component, files = [], onItem = () => {}, signal, work }) {
   const f = work?.folders?.original && work?.folders?.preview
@@ -247,6 +277,17 @@ export async function addFilesToWork({ uid, cfg, root, career, sem, subject, tit
   }
   let hasThumb = !!cur?.thumb;
   syncWorkProps(f.workId, { tags: [...new Set([...(cur?.tags || []), ...tags])], component: component || (cur?.componentId ? { id: cur.componentId, name: cur.componentName } : null) });
+
+  // Vista previa de cada página web nueva (si falla, el enlace se guarda igual y la vista previa se puede generar después desde el visor)
+  const pseudo = { id: f.workId, title: f.workName, semester: sem, subjectId: subject.id, folders: { preview: f.previewId } };
+  for (const l of newLinks) {
+    if (signal?.aborted) break;
+    try {
+      const given = links.find(x => x.url === l.url)?.pv;
+      const pv = given?.thumb ? given : await getLinkPreview(l.url);
+      if (await attachLinkPreview({ uid, work: pseudo, link: l, pv })) hasThumb = true;
+    } catch { /* sin vista previa: el enlace ya quedó guardado */ }
+  }
 
   for (let i = 0; i < files.length; i++) {
     if (signal?.aborted) break;
@@ -289,11 +330,17 @@ export async function addFilesToWork({ uid, cfg, root, career, sem, subject, tit
 // Quita un enlace del trabajo
 export async function removeLink(uid, work, id) {
   const ref = workRef(uid, work.id);
+  let gone = [];
   await runTransaction(db, async tx => {
     const s = await tx.get(ref);
     if (!s.exists()) throw new Error('El trabajo ya no existe.');
-    tx.update(ref, { links: (s.data().links || []).filter(l => l.id !== id), updatedAt: Date.now() });
+    const d = s.data(), patch = { links: (d.links || []).filter(l => l.id !== id), updatedAt: Date.now() };
+    gone = (d.files || []).filter(x => x.role === 'preview' && x.forId === id); // vista previa de esa página
+    if (gone.length) patch.files = (d.files || []).filter(x => !gone.includes(x));
+    if (d.thumbFileId === id && !d.thumbIsCustom) Object.assign(patch, { thumb: '', previewDriveId: '', thumbFileId: '' });
+    tx.update(ref, patch);
   });
+  gone.forEach(x => trashFile(x.driveId).catch(() => {}));
 }
 
 // Miniatura elegida a mano. source = File/Blob (imagen o PDF). asPreview: también se vuelve la vista previa del archivo `targetId`.

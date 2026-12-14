@@ -86,6 +86,13 @@ const NAV = [
   { id: 'assistant', label: 'Asistente IA', short: 'Asistente', icon: Sparkles, group: 'Asistente' },
   { id: 'config', label: 'Ajustes', short: 'Ajustes', icon: Cog, group: null }
 ];
+// Cada sección tiene su propia URL (así, al recargar o compartir el enlace, se queda en la misma sección)
+const PATHS = { overview: 'mi-plan', grades: 'notas', malla: 'malla', subjects: 'materias', library: 'biblioteca', schedule: 'horarios', tasks: 'tareas', assistant: 'asistente', config: 'ajustes' };
+const pathOf = k => '/' + (PATHS[k] || PATHS.overview);
+const viewFromPath = p => {
+  const seg = decodeURIComponent(String(p || '/').split('/').filter(Boolean)[0] || '').toLowerCase();
+  return Object.keys(PATHS).find(k => PATHS[k] === seg) || 'overview';
+};
 const TABS = ['overview', 'schedule', 'assistant', 'tasks'];
 const GROUPS = ['Académico', 'Organización', 'Asistente'];
 const PER_CAREER = ['overview', 'subjects', 'malla', 'grades', 'config'];
@@ -96,7 +103,7 @@ const Avatar = ({ user, size = 36 }) => user.photoURL
 
 // Toda la interfaz recibe los datos por props (así se puede probar sin Firebase)
 export function Main({ user, data: root, update: rootUpdate, discard, logout }) {
-  const [view, setView] = useState('overview');
+  const [view, setView] = useState(() => viewFromPath(location.pathname));
   const [more, setMore] = useState(false);
   const [career, setCareer] = useState('main');
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'light');
@@ -121,7 +128,18 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); setTheme(t);
   };
-  const go = k => { setView(k); setMore(false); window.scrollTo(0, 0); };
+  const go = k => {
+    if (location.pathname !== pathOf(k)) history.pushState({ view: k }, '', pathOf(k) + location.search);
+    setView(k); setMore(false); window.scrollTo(0, 0);
+  };
+  // La URL manda: al entrar (o recargar) en /notas se abre Notas; «/» o una ruta desconocida pasan a /mi-plan; atrás/adelante del navegador funcionan
+  useEffect(() => {
+    if (location.pathname !== pathOf(viewFromPath(location.pathname))) history.replaceState({ view }, '', pathOf(view) + location.search);
+    const pop = () => { setView(viewFromPath(location.pathname)); setMore(false); window.scrollTo(0, 0); };
+    addEventListener('popstate', pop);
+    return () => removeEventListener('popstate', pop);
+  }, []); // eslint-disable-line
+  useEffect(() => { const n = NAV.find(x => x.id === view); document.title = n ? `${n.label} · SPA UNAL` : 'Sistema de Planificación Académica'; }, [view]);
   const libCount = subId => libCounts[`${act}:${subId}`] || 0;
   const openLib = (sem, subId) => { setLibJump({ sem: String(sem), subId: String(subId), career: act, k: Date.now() }); go('library'); };
   const cur = NAV.find(n => n.id === view);

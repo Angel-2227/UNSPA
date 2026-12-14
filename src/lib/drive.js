@@ -1,14 +1,19 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Cliente mínimo de Google Drive para la Biblioteca.
 //  • Permiso único: drive.file (la app solo ve lo que ella misma crea).
-//  • Token con Google Identity Services (GIS), guardado SOLO en memoria (dura ~1 h).
-//  • Todo lo que abre un popup (elegir cuenta / renovar) debe llamarse desde un toque del usuario.
+//  • Token de acceso en memoria (dura ~1 h).
+//  • RECONEXIÓN AUTOMÁTICA: al conectar, Google entrega un código que /api/drive-auth canjea por un «refresh token»
+//    guardado en el servidor. Con él se pide un token nuevo cuando haga falta, sin popup y aunque recargues la página.
+//    Si el servidor no está configurado (falta GOOGLE_CLIENT_SECRET), se usa el modo anterior (popup de Google).
+//  • Todo lo que abre un popup (elegir cuenta) debe llamarse desde un toque del usuario.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Client ID público de OAuth (tipo "Aplicación web"). No es un secreto.
 // Opción A: pégalo aquí.  Opción B: variable VITE_GOOGLE_CLIENT_ID en Cloudflare Pages.
 export const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '262261060132-98rm3vb1lkibu4lplu6sfv9c84btrdmf.apps.googleusercontent.com';
 export const hasClientId = () => /^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(CLIENT_ID);
+
+import { auth } from '../firebase';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3';
@@ -26,7 +31,67 @@ export const getSession = () => session;
 export const tokenExpiresAt = () => expiresAt;
 // ¿El error es de sesión (no conectado / token vencido / popup bloqueado)? Sirve para mostrar «Reconectar»
 export const isAuthError = e => e?.reason === 'not_connected' || e?.status === 401 || e?.reason === 'popup_failed_to_open' || e?.reason === 'popup_closed';
-export function disconnectDrive() { token = null; expiresAt = 0; session = null; everConnected = false; }
+export function disconnectDrive() {
+  token = null; expiresAt = 0; session = null; everConnected = false;
+  if (probed) probed.hasRefresh = false;
+  serverCall('forget').catch(() => {}); // borra también la conexión guardada en el servidor
+}
+
+// ── Servidor: reconexión automática ──
+let probed = null, serverOff = false, renewing = null;
+async function serverCall(action, extra = {}) {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) return { ok: false, status: 401, data: null };
+  let res;
+  try {
+    res = await fetch('/api/drive-auth', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ action, ...extra }) });
+  } catch { return { ok: false, status: 0, data: null }; }
+  let data = null; try { data = await res.json(); } catch { /* respuesta que no es JSON (p. ej. en desarrollo local) */ }
+  return { ok: res.ok, status: res.status, data };
+}
+// ¿Está configurado el servidor y ya hay una conexión guardada? Se consulta al abrir la Biblioteca, ANTES de cualquier toque
+export async function probeAutoReconnect() {
+  if (probed) return probed;
+  const r = await serverCall('status');
+  if (r.ok && r.data) probed = { configured: !!r.data.configured, hasRefresh: !!r.data.hasRefresh };
+  else if (r.status && r.status !== 0 && r.status < 500) probed = { configured: false, hasRefresh: false }; // sin función en el servidor: modo anterior
+  return probed || { configured: false, hasRefresh: false };
+}
+export const autoReconnectState = () => (probed?.configured ? (probed.hasRefresh ? 'on' : 'ready') : 'off');
+export const canAutoReconnect = () => !!probed?.hasRefresh && !serverOff;
+
+// Token nuevo desde el servidor (sin popup). true si quedó conectado.
+export function renewFromServer() {
+  if (serverOff || (probed && !probed.hasRefresh)) return Promise.resolve(false);
+  if (renewing) return renewing;
+  renewing = (async () => {
+    const r = await serverCall('refresh');
+    if (r.ok && r.data?.access_token) { setToken(r.data.access_token, r.data.expires_in); if (probed) probed.hasRefresh = true; return true; }
+    // Respuestas definitivas: no hay conexión guardada / servidor sin configurar / Google la revocó. Errores de red o 5xx: se reintenta luego.
+    if (r.status === 404 || r.status === 501 || r.status === 401) { serverOff = true; if (probed) probed.hasRefresh = false; }
+    return false;
+  })().finally(() => { renewing = null; });
+  return renewing;
+}
+function setToken(t, secs) { token = t; expiresAt = Date.now() + (+secs || 3600) * 1000; everConnected = true; }
+const loadSession = async () => {
+  const a = await getAbout();
+  session = { email: a.user?.emailAddress || '', name: a.user?.displayName || '', photo: a.user?.photoLink || '', quota: a.storageQuota || null };
+  return session;
+};
+// Reconecta sin tocar nada (al abrir la Biblioteca o al volver a la pestaña). Devuelve la sesión o null.
+export async function autoConnect() {
+  if (isConnected() && session) return session;
+  if (!(await renewFromServer())) return null;
+  try { return await loadSession(); } catch { return null; }
+}
+// Renueva ya (antes de que venza): servidor primero; si no, intento silencioso con Google (puede fallar si el navegador bloquea el popup)
+export async function renewToken() {
+  if (isConnected() && expiresAt - Date.now() > 5 * 60 * 1000) return true; // ya se renovó por otro camino
+  if (await renewFromServer()) return true;
+  if (!everConnected) return false;
+  try { await requestToken({ hint: session?.email }); return true; } catch { return false; }
+}
 
 // ── Carga de GIS (bajo demanda, sin tocar index.html) ──
 let gisPromise = null;
@@ -58,7 +123,7 @@ export function requestToken({ prompt = '', hint } = {}) {
         callback: resp => {
           if (resp.error) return reject(new DriveError(resp.error_description || 'Google rechazó la conexión.', 401, resp.error));
           if (!window.google.accounts.oauth2.hasGrantedAllScopes(resp, SCOPE)) return reject(new DriveError('Falta aceptar el permiso de Drive. Vuelve a conectar y deja marcada la casilla.', 403, 'scope_denied'));
-          token = resp.access_token; expiresAt = Date.now() + (+resp.expires_in || 3600) * 1000; everConnected = true;
+          setToken(resp.access_token, resp.expires_in);
           resolve(token);
         },
         error_callback: err => {
@@ -74,24 +139,60 @@ export function requestToken({ prompt = '', hint } = {}) {
   return pending;
 }
 
+export const preloadGis = () => { if (hasClientId()) loadGis().catch(() => {}); };
+
+// Flujo con código (offline): el servidor lo canjea y guarda el refresh token. Debe llamarse dentro de un toque del usuario.
+function requestCode({ choose, hint }) {
+  return new Promise((resolve, reject) => {
+    const g = window.google?.accounts?.oauth2;
+    if (!g?.initCodeClient) return reject(new DriveError('Google todavía está cargando. Toca de nuevo el botón.', 0, 'gis_load'));
+    const cfg = {
+      client_id: CLIENT_ID, scope: SCOPE, ux_mode: 'popup',
+      callback: resp => (resp.error ? reject(new DriveError(resp.error_description || 'Google rechazó la conexión.', 401, resp.error)) : resolve(resp.code)),
+      error_callback: err => {
+        const t = err?.type;
+        reject(new DriveError(t === 'popup_closed' ? 'Cerraste la ventana de Google antes de terminar.' : t === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toca de nuevo el botón.' : 'No se pudo conectar con Google.', 401, t || 'gis_error'));
+      }
+    };
+    if (choose) cfg.select_account = true; else if (hint) cfg.login_hint = hint;
+    if (!probed?.hasRefresh) cfg.prompt = 'consent'; // sin conexión guardada: pide el permiso de nuevo para que Google entregue el refresh token
+    g.initCodeClient(cfg).requestCode();
+  });
+}
+
 // Conecta (toque del usuario) y devuelve los datos de la cuenta
 export async function connectDrive({ chooseAccount = true, hint } = {}) {
-  await requestToken({ prompt: chooseAccount ? 'select_account' : '', hint: chooseAccount ? undefined : (hint || session?.email) });
-  const a = await getAbout();
-  session = { email: a.user?.emailAddress || '', name: a.user?.displayName || '', photo: a.user?.photoLink || '', quota: a.storageQuota || null };
-  return session;
+  const h = chooseAccount ? undefined : (hint || session?.email);
+  if (probed?.configured) {
+    await loadGis();
+    const code = await requestCode({ choose: chooseAccount, hint: h });
+    const r = await serverCall('exchange', { code });
+    if (!r.ok || !r.data?.access_token) {
+      const e = r.data?.error;
+      throw new DriveError(e === 'scope_denied' ? 'Falta aceptar el permiso de Drive. Vuelve a conectar y deja marcada la casilla.' : (r.data?.detail || 'No se pudo completar la conexión con Google.'), r.status || 0, e || 'exchange');
+    }
+    setToken(r.data.access_token, r.data.expires_in);
+    serverOff = false; probed.hasRefresh = !!r.data.refresh;
+  } else {
+    await requestToken({ prompt: chooseAccount ? 'select_account' : '', hint: h });
+  }
+  return loadSession();
 }
 
 // ── Llamadas autenticadas ──
 async function authedFetch(url, init = {}, retried = false) {
-  if (!isConnected()) {
+  if (!isConnected() && !(await renewFromServer())) {
     if (!everConnected) throw new DriveError('Conecta Drive primero.', 401, 'not_connected');
-    await requestToken({ hint: session?.email }); // renovación: puede pedir un toque si el navegador bloquea el popup
+    await requestToken({ hint: session?.email }); // sin servidor: puede pedir un toque si el navegador bloquea el popup
   }
   let res;
   try { res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } }); }
   catch { throw new DriveError('Sin conexión con Google Drive. Revisa tu internet y reintenta.', 0, 'network'); }
-  if (res.status === 401 && !retried) { token = null; await requestToken({ hint: session?.email }); return authedFetch(url, init, true); }
+  if (res.status === 401 && !retried) {
+    token = null;
+    if (!(await renewFromServer())) await requestToken({ hint: session?.email });
+    return authedFetch(url, init, true);
+  }
   return res;
 }
 
@@ -178,7 +279,7 @@ export const downloadUrl = (id, email) => `https://drive.google.com/uc?id=${id}&
 
 // Garantiza un token vigente. Llamar lo PRIMERO dentro de un toque del usuario (puede abrir popup).
 export async function ensureToken(hint) {
-  if (!isConnected()) {
+  if (!isConnected() && !(await renewFromServer())) {
     if (!everConnected && !hint) throw new DriveError('Conecta Drive primero.', 401, 'not_connected');
     await requestToken({ hint: hint || session?.email });
   }
@@ -221,7 +322,7 @@ async function uploadSimple(file, meta, { onProgress, signal }, retried = false)
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${b}` },
     body, signal, onProgress: l => onProgress?.(Math.min(1, l / body.size))
   });
-  if (r.status === 401 && !retried) { token = null; return uploadSimple(file, meta, { onProgress, signal }, true); }
+  if (r.status === 401 && !retried) { token = null; return uploadSimple(file, meta, { onProgress, signal }, true); } // ensureToken() renueva solo
   if (r.status < 200 || r.status >= 300) throw errFromXhr(r);
   onProgress?.(1);
   return parseJson(r.text);
