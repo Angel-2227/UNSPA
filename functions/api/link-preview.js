@@ -4,6 +4,7 @@
 //  2) Si no hay (o si se pide «screenshot»), una captura de la página con un servicio externo (microlink.io, luego thum.io).
 // Solo usuarios con sesión de Firebase (variable FIREBASE_API_KEY, la misma del chat).
 import { json } from '../_lib/google.js';
+import { embedOf } from '../../src/lib/embeds.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const MAX_HTML = 600 * 1024;
@@ -61,6 +62,26 @@ async function getImage(url, referer) {
   } catch { return null; }
 }
 
+
+// Videos incrustables (YouTube, Vimeo, Drive): título y miniatura sin abrir la página
+async function videoMeta(emb, u) {
+  let title = '', image = null;
+  try {
+    if (emb.type === 'youtube' && emb.id) {
+      const o = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${emb.id}`)}`, { signal: AbortSignal.timeout(8000) });
+      if (o.ok) title = String((await o.json())?.title || '').slice(0, 140);
+      image = await getImage(`https://i.ytimg.com/vi/${emb.id}/maxresdefault.jpg`) || await getImage(`https://i.ytimg.com/vi/${emb.id}/hqdefault.jpg`);
+    } else if (emb.type === 'vimeo') {
+      const o = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(u.href)}`, { signal: AbortSignal.timeout(8000) });
+      if (o.ok) { const d = await o.json(); title = String(d?.title || '').slice(0, 140); if (d?.thumbnail_url) image = await getImage(d.thumbnail_url.replace(/_\d+(x\d+)?(\.\w+)$/, '_1280$2')) || await getImage(d.thumbnail_url); }
+    } else if (emb.type === 'drive') {
+      // Solo responde con imagen si el archivo está compartido con «cualquiera con el enlace»
+      image = await getImage(`https://drive.google.com/thumbnail?id=${emb.id}&sz=w1280`);
+    }
+  } catch { /* se sigue con el camino normal o sin miniatura */ }
+  return { title, image };
+}
+
 // Captura de pantalla con servicios externos (gratis, con límite de uso: se usan solo si hace falta)
 async function screenshot(u) {
   try {
@@ -86,6 +107,15 @@ export async function onRequestPost({ request, env }) {
     const wantShot = !!body.screenshot;
 
     let title = '', description = '', image = null, source = 'none', reason = '';
+
+    // Video de YouTube / Vimeo / Drive: miniatura propia del video (una captura de su página no sirve)
+    const emb = embedOf(u.href);
+    if (emb) {
+      const m = await videoMeta(emb, u);
+      if (m.image) return json({ title: m.title, description: '', image: m.image, source: 'video', reason: '' });
+      if (emb.type === 'drive') return json({ title: '', description: '', image: null, source: 'none', reason: 'Drive solo da miniatura si el video está compartido con «cualquiera con el enlace». Puedes elegir una a mano desde el visor.' });
+      title = m.title;
+    }
 
     if (!wantShot) {
       // 1) La página: título, descripción e imagen para compartir

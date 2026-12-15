@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, TriangleAlert, ChevronLeft, ChevronRight, PanelLeft } from 'lucide-react';
-import { downloadBlob, isAuthError } from '../lib/drive';
+import { downloadBlob, downloadRange, fileSize, isAuthError } from '../lib/drive';
 import ZoomPane from './LibraryZoom.jsx';
 
 // pdf.js se carga solo cuando se abre un PDF
@@ -12,6 +12,57 @@ async function pdfjs() {
   }
   return lib;
 }
+
+// ── Abrir el PDF ──
+//  • Hasta RANGE_MIN: se baja completo (una sola petición, la forma más rápida).
+//  • Más grande: se lee por tramos pequeños, solo lo que hace falta para mostrar las páginas que miras. Así un PDF de cientos de MB abre en segundos y no llena la memoria.
+//  • Si Drive no deja leer por tramos, se baja completo mientras no pase de FULL_MAX; si pasa, se ofrece el visor de Drive.
+const RANGE_MIN = 24 * 1024 * 1024;
+const FULL_MAX = 80 * 1024 * 1024;
+const CHUNK = 128 * 1024;      // tamaño de cada pedido a Drive (más pequeño = baja menos datos que no se ven)
+const FIRST = 1024 * 1024;     // arranque: el inicio del archivo, de una vez
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function span(id, begin, end) { // [begin, end) con un reintento
+  for (let a = 0; ; a++) {
+    try { return await downloadRange(id, begin, end - 1); }
+    catch (e) { if (a >= 1 || isAuthError(e) || e?.reason === 'no_range') throw e; await sleep(600); }
+  }
+}
+
+async function openRanged(P, id, size, fail) {
+  const first = new Uint8Array(await span(id, 0, Math.min(FIRST, size)));
+  let dead = false, opened = false, rejectOpen;
+  const failedOpening = new Promise((_, rej) => { rejectOpen = rej; });
+  const onFail = e => { if (opened) fail(e); else rejectOpen(e); }; // antes de abrir: se prueba otro camino; después: se avisa en el visor
+  class DriveRange extends P.PDFDataRangeTransport {
+    requestDataRange(begin, end) {
+      span(id, begin, Math.min(Math.max(end, begin + 1), size))
+        .then(buf => { if (!dead) this.onDataRange(begin, new Uint8Array(buf)); })
+        .catch(e => { if (!dead) onFail(e); });
+    }
+    abort() { dead = true; }
+  }
+  const task = P.getDocument({ range: new DriveRange(size, first), length: size, rangeChunkSize: CHUNK, disableAutoFetch: true, disableStream: true });
+  const timer = new Promise((_, rej) => setTimeout(() => rej(new Error('El PDF tardó demasiado en abrir por tramos.')), 45000));
+  try {
+    const doc = await Promise.race([task.promise, failedOpening, timer]);
+    opened = true;
+    return { doc, stop: () => { dead = true; } };
+  } catch (e) { dead = true; try { task.destroy(); } catch { /* ya cerrado */ } throw e; }
+}
+
+async function openPdf(P, id, sizeHint, fail) {
+  const size = +sizeHint || await fileSize(id);
+  if (size > RANGE_MIN) {
+    try { return { ...(await openRanged(P, id, size, fail)), ranged: true }; }
+    catch (e) { if (isAuthError(e) || size > FULL_MAX) throw e; /* se intenta completo */ }
+  }
+  if (size > FULL_MAX) throw new Error('Este PDF es demasiado pesado para abrirlo aquí. Usa el visor de Drive.');
+  const blob = await downloadBlob(id);
+  return { doc: await P.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, stop: () => {}, ranged: false };
+}
+
 const MAX_PIXELS = 16e6; // límite de píxeles por página (evita que el celular se quede sin memoria)
 const PAD = 8;           // margen alrededor de la página ajustada
 
@@ -95,23 +146,25 @@ function Thumb({ doc, n, on, ratio, rail, onPick }) {
 }
 
 // Visor de PDF: una página a la vez, ajustada a la pantalla, con todas las páginas a un toque (barra lateral, botones y teclado)
-export default function PdfPages({ id, nonce, onFallback, onRetry }) {
-  const [st, setSt] = useState({ doc: null, err: null, size: null });
+export default function PdfPages({ id, size: sizeHint = 0, nonce, onFallback, onRetry }) {
+  const [st, setSt] = useState({ doc: null, err: null, size: null, ranged: false });
   const [page, setPage] = useState(1), [scale, setScale] = useState(1), [typed, setTyped] = useState('1');
   const [rail, setRail] = useState(() => window.innerWidth > 1180);
   const railRef = useRef(null);
 
   useEffect(() => {
-    let dead = false, d = null; setSt({ doc: null, err: null, size: null }); setPage(1); setTyped('1');
+    let dead = false, d = null, stop = () => {}; setSt({ doc: null, err: null, size: null, ranged: false }); setPage(1); setTyped('1');
+    const fail = err => { if (dead) return; dead = true; stop(); d?.destroy?.(); setSt({ doc: null, err, size: null, ranged: false }); }; // falla a mitad de camino (se cortó internet, venció la sesión…)
     (async () => {
-      const [blob, P] = await Promise.all([downloadBlob(id), pdfjs()]);
-      d = await P.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+      const P = await pdfjs();
+      const r = await openPdf(P, id, sizeHint, fail);
+      d = r.doc; stop = r.stop;
       const p1 = await d.getPage(1), v = p1.getViewport({ scale: 1 });
-      if (dead) { d.destroy?.(); return; }
-      setSt({ doc: d, err: null, size: [v.width, v.height] });
-    })().catch(err => { if (!dead) setSt({ doc: null, err, size: null }); });
-    return () => { dead = true; d?.destroy?.(); };
-  }, [id, nonce]);
+      if (dead) { stop(); d.destroy?.(); return; }
+      setSt({ doc: d, err: null, size: [v.width, v.height], ranged: r.ranged });
+    })().catch(err => { if (!dead) setSt({ doc: null, err, size: null, ranged: false }); });
+    return () => { dead = true; stop(); d?.destroy?.(); };
+  }, [id, nonce]); // eslint-disable-line
 
   const total = st.doc?.numPages || 0;
   const go = n => { if (!total) return; const v = Math.min(total, Math.max(1, Math.round(+n) || 1)); setPage(v); setTyped(String(v)); };
@@ -146,7 +199,7 @@ export default function PdfPages({ id, nonce, onFallback, onRetry }) {
         {!auth && <button className="btn btn-secondary btn-sm" onClick={onFallback}>Ver con el visor de Drive</button>}</div>
     );
   }
-  if (!st.doc) return <div className="lib-v-msg"><RefreshCw className="spin" /><p>Cargando PDF desde Drive…</p></div>;
+  if (!st.doc) return <div className="lib-v-msg"><RefreshCw className="spin" /><p>{+sizeHint > RANGE_MIN ? 'Abriendo PDF grande… solo se cargan las páginas que ves.' : 'Cargando PDF desde Drive…'}</p></div>;
 
   const ratio = st.size ? st.size[1] / st.size[0] : 1.414;
   const nav = (

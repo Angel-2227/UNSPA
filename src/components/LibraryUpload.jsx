@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus, Globe, Plus, RefreshCw } from 'lucide-react';
+import { CloudUpload, X, RotateCcw, CircleCheck, TriangleAlert, ImagePlus, Globe, Plus, RefreshCw, Play } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { toast } from '../ui.jsx';
 import { careerData } from '../lib/double';
@@ -7,6 +7,7 @@ import { ensureToken, isConnected } from '../lib/drive';
 import { addFilesToWork, cortesOf, semFolderName, cleanName, normalizeUrl, hostOf } from '../lib/library';
 import { kindOf, fmtSize, KIND_LABEL } from '../lib/previews';
 import { getLinkPreview } from '../lib/linkPreview';
+import { embedOf } from '../lib/embeds';
 import { KindIcon } from './LibraryBits.jsx';
 
 let seq = 0;
@@ -132,10 +133,10 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
         </div>
 
         <div className="form-group">
-          <label className="form-label">Enlace a una página web <span className="lib-opt">(opcional)</span></label>
+          <label className="form-label">Enlace a página web o video <span className="lib-opt">(opcional)</span></label>
           {links.length > 0 && <ul className="lib-linklist">{links.map(l => (
             <li key={l.url} className="has-pv">
-              <span className="lib-link-pv">{l.pv?.thumb ? <img src={l.pv.thumb} alt="" /> : l.pv?.status === 'loading' ? <RefreshCw className="spin" /> : <Globe />}</span>
+              <span className="lib-link-pv">{l.pv?.thumb ? <img src={l.pv.thumb} alt="" /> : l.pv?.status === 'loading' ? <RefreshCw className="spin" /> : embedOf(l.url) ? <Play /> : <Globe />}</span>
               <span title={l.url}>{l.pv?.title || l.title}<small>{l.pv?.status === 'loading' ? 'Buscando la vista previa…' : l.pv?.status === 'none' ? `Sin vista previa${l.pv.reason ? `: ${l.pv.reason}` : ''} (se puede generar después desde el visor)` : l.url}</small></span>
               <button type="button" className="icon-btn" aria-label="Quitar enlace" disabled={running} onClick={() => setLinks(a => a.filter(x => x !== l))}><X /></button>
             </li>))}</ul>}
@@ -144,7 +145,7 @@ export default function LibraryUpload({ root, uid, cfg, career, works, accountEm
               onChange={e => setLinkText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
             <button type="button" className="btn btn-secondary" disabled={running || !linkText.trim()} onClick={addLink}><Plus />Agregar</button>
           </div>
-          <small className="lib-hint">Para trabajos que son una página web: pega aquí el link y se guarda con su vista previa para verla desde la galería y el visor.</small>
+          <small className="lib-hint">Para trabajos que son una página web o un video: pega el link (página, YouTube, Vimeo o un video de Drive) y se ve directamente dentro del visor. Los videos de Drive deben estar compartidos con «cualquiera con el enlace» o abrirse con la misma cuenta.</small>
         </div>
 
         <div className={'lib-drop' + (drag ? ' on' : '')}

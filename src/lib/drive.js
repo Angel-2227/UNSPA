@@ -383,6 +383,19 @@ export async function downloadBlob(id) {
   return res.blob();
 }
 
+// Tamaño de un archivo en bytes (0 si no se pudo saber)
+export async function fileSize(id) {
+  try { return +(await driveApi(`/files/${encodeURIComponent(id)}`, { query: { fields: 'size' } })).size || 0; } catch { return 0; }
+}
+
+// Descarga solo un tramo (bytes start..end, ambos incluidos). Sirve para abrir PDFs grandes sin bajarlos completos.
+export async function downloadRange(id, start, end) {
+  const res = await authedFetch(`${API}/files/${encodeURIComponent(id)}?alt=media`, { headers: { Range: `bytes=${start}-${end}` } });
+  if (res.status === 206) return res.arrayBuffer();
+  if (res.ok) { try { res.body?.cancel(); } catch { /* nada */ } throw new DriveError('Drive no permite leer por tramos este archivo.', 0, 'no_range'); }
+  throw await toError(res);
+}
+
 // Manda a la papelera de Drive (recuperable 30 días)
 export const trashFile = id => driveApi(`/files/${encodeURIComponent(id)}`, { method: 'PATCH', json: { trashed: true }, query: { fields: 'id' } });
 export const renameFile = (id, name) => driveApi(`/files/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name }, query: { fields: 'id,name' } });

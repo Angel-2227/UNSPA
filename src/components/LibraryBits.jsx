@@ -1,12 +1,13 @@
 import { File, FileText, FileImage, Film, Music, Layers, Camera, FileSpreadsheet, PenTool, Shapes, Paperclip, Globe } from 'lucide-react';
 import { KIND_LABEL } from '../lib/previews';
+import { embedOf } from '../lib/embeds';
 
 const ICONS = { image: FileImage, pdf: FileText, psd: Layers, ai: PenTool, raw: Camera, office: FileSpreadsheet, affinity: Shapes, web: Globe, video: Film, audio: Music, other: File };
 export const KindIcon = ({ kind }) => { const I = ICONS[kind] || File; return <span className={'lib-kind k-' + kind}><I /></span>; };
 
 export const originals = w => (w.files || []).filter(f => f.role === 'original');
 export const previewOf = (w, id) => (w.files || []).find(f => f.role === 'preview' && f.forId === id);
-export const kindsOf = w => [...new Set([...originals(w).map(f => f.kind || 'other'), ...((w.links || []).length ? ['web'] : [])])];
+export const kindsOf = w => [...new Set([...originals(w).map(f => f.kind || 'other'), ...(w.links || []).map(l => (embedOf(l.url) ? 'video' : 'web'))])];
 
 // Tarjeta de un trabajo en la galería
 export function WorkCard({ w, onOpen, showSubject }) {
