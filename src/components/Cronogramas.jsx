@@ -6,6 +6,7 @@ import Modal from './Modal';
 import { cdb, ensureCronoAuth, ensureCronoAdmin, slugify, parseArchivo, categoriaDe, CAT_NAMES } from '../lib/cronogramas';
 import { applyHorarios } from '../lib/schedule';
 import { norm } from '../lib/plan';
+import { ManualSection } from './ManualSubject';
 
 const errText = e => `${e.code || e.message}`;
 
@@ -160,6 +161,7 @@ export default function Cronogramas({ data, update, goSchedule }) {
         {carrera && !sem && <button className="btn btn-primary" onClick={() => { setName(''); setFile(null); setMsg({ t: '', k: '' }); setMSem(true); }}><Plus /><span>Subir semestre</span></button>}
       </PageHeader>
 
+      {!carrera && <ManualSection data={data} update={update} />}
       {state.status === 'loading' && !sem && <div className="boot boot-inline"><div className="boot-spin" /><span>Cargando…</span></div>}
       {state.status === 'error' && <Empty icon={TriangleAlert} title="No se pudo conectar"><p>({state.err}) Revisa tu conexión y que el login Anónimo esté habilitado en el proyecto cronogramas-general-unal.</p><button className="btn btn-primary" onClick={() => (carrera ? loadSemestres(carrera.id) : loadCarreras())}><RefreshCw />Reintentar</button></Empty>}
       {state.status === 'ok' && !carrera && <Folders items={carreras} icon={<GraduationCap />} meta={() => 'Toca para ver los semestres'} onOpen={openCarrera} onDelete={delCarrera} empty='Aún no has creado ninguna carrera. Usa «Nueva carrera» para empezar.' />}

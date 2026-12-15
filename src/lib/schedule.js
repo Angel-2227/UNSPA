@@ -23,7 +23,19 @@ export function groupsFor(data, subject) {
 
 export function findSubject(data, id) {
   for (const s of Object.values(data.studyPlan || {})) { const f = (s.subjects || []).find(x => x.id === id); if (f) return f; }
-  return (data.subjectBank || []).find(x => x.id === id) || null;
+  const b = (data.subjectBank || []).find(x => x.id === id);
+  if (b) return b;
+  const m = (data.horariosData || []).find(h => h.manual && h.id === id); // materia agregada a mano en Cronogramas
+  return m ? { id: m.id, name: m.nombre, code: m.codigo === '—' ? '' : m.codigo, credits: 0, type: 'MANUAL', manual: true } : null;
+}
+
+// Materias con horario agregadas a mano (viven en horariosData con manual: true)
+export const manualList = data => (data.horariosData || []).filter(h => h.manual);
+// Las manuales que no coinciden por nombre con ninguna materia del plan (las otras ya salen como materia del plan)
+export function manualLoose(data) {
+  const names = new Set();
+  Object.values(data.studyPlan || {}).forEach(s => (s.subjects || []).forEach(x => names.add(norm(x.name))));
+  return manualList(data).filter(h => !names.has(norm(h.nombre)) && h.grupos?.length);
 }
 
 // ── Salón / edificio ──
@@ -73,9 +85,13 @@ export const hasConflict = (b, bad) => { for (let h = b.sH; h < b.eH; h++) if (b
 export const shortProf = n => { if (!n) return ''; const p = n.trim().split(' '); return p.length <= 2 ? n : `${p[0]} ${p[p.length - 1]}`; };
 
 // Carga una lista de materias con horarios (formato del JSON de horarios / de la página de cronogramas)
-// mode: 'replace' | 'merge' (combina por nombre; lo nuevo pisa lo anterior — útil con doble programa)
+// mode: 'replace' (conserva lo agregado a mano) | 'set' (lista exacta) | 'merge' (combina por nombre; lo nuevo pisa lo anterior — útil con doble programa)
 export function applyHorarios(data, update, hd, mode = 'replace') {
   let list = hd;
+  if (mode === 'replace') { // lo agregado a mano no se pierde al reemplazar el cronograma
+    const names = new Set(hd.map(h => norm(h.nombre)));
+    list = [...hd, ...(data.horariosData || []).filter(h => h.manual && !names.has(norm(h.nombre)))];
+  }
   if (mode === 'merge') {
     const m = new Map((data.horariosData || []).map(h => [norm(h.nombre), h]));
     hd.forEach(h => m.set(norm(h.nombre), h));

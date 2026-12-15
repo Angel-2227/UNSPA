@@ -12,6 +12,11 @@ export const norm = s => (s || '').toString().toLowerCase().normalize('NFD').rep
 export const todayStr = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 export const mapPlan = (plan, fn) => Object.fromEntries(Object.entries(plan).map(([k, s]) => [k, { ...s, subjects: (s.subjects || []).map(fn) }]));
+// Cambia una materia por id en el plan y en el banco a la vez (devuelve el parche para update)
+export const patchSubject = (data, id, fn) => ({
+  studyPlan: mapPlan(data.studyPlan || {}, x => (x.id === id ? fn(x) : x)),
+  subjectBank: (data.subjectBank || []).map(x => (x.id === id ? fn(x) : x))
+});
 export const planCredits = s => (s.subjects || []).reduce((a, x) => a + (+x.credits || 0), 0);
 export const typesOf = (config, extra = []) => [...new Set([...TYPES, ...Object.keys(config?.creditsByType || {}), ...extra.filter(Boolean)])];
 

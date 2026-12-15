@@ -72,6 +72,14 @@ export function effStatus(d, idx = indexSubjects(d)) {
     const best = (RANK[a.status] ?? 0) >= (RANK[b.status] ?? 0) ? a.status : b.status;
     eff.set(l.main, best); eff.set(l.second, best);
   });
+  // Movilidad: una materia cursada en otra universidad que se homologó con una del plan se fusiona con ella.
+  // La de origen toma el mejor estado y la externa queda como 'merged' (no cuenta aparte, ni como libre elección).
+  idx.forEach((v, id) => {
+    const t = v.subject.ext?.homologTo, tv = t && t !== id ? idx.get(t) : null;
+    if (!tv || tv.subject.ext) return;
+    const a = eff.get(id), b = eff.get(t), best = (RANK[a] ?? 0) >= (RANK[b] ?? 0) ? a : b;
+    eff.set(t, best); eff.set(id, 'merged');
+  });
   return eff;
 }
 
@@ -80,12 +88,13 @@ export function summary(d, key, eff) {
   let done = 0, cur = 0, all = 0, le = 0, leDone = 0, leCur = 0;
   Object.values(plan).forEach(s => (s.subjects || []).forEach(x => {
     const st = eff.get(x.id) || s.status, c = +x.credits || 0;
+    if (st === 'merged') return; // ya cuenta como la materia con la que se homologó
     all += c; if (st === 'completed') done += c; else if (st === 'current') cur += c;
     if (x.type === LE) { le += c; if (st === 'completed') leDone += c; else if (st === 'current') leCur += c; }
   }));
   const req = cfg.totalCredits || all, nums = Object.keys(plan).filter(n => plan[n].subjects?.length).sort((a, b) => a - b);
   let level = null;
-  for (const n of nums) if (plan[n].subjects.some(x => (eff.get(x.id) || plan[n].status) !== 'completed')) { level = +n; break; }
+  for (const n of nums) if (plan[n].subjects.some(x => { const e = eff.get(x.id) || plan[n].status; return e !== 'completed' && e !== 'merged'; })) { level = +n; break; }
   return { name: careerName(d, key), done, cur, req, pct: req ? Math.round((done / req) * 100) : 0, pending: Math.max(0, req - done - cur),
     leReq: cfg.freeElectiveCredits || le, leDone, leCur, level, allDone: level === null && nums.length > 0, hasPlan: nums.length > 0 };
 }
@@ -115,6 +124,8 @@ export function makeDbl(d, update, act, eff, setCareer) {
     other: enabled ? careerData(d, other) : null,
     summ: enabled ? { main: summary(d, 'main', eff), second: summary(d, 'second', eff) } : null,
     suggestions: enabled ? suggestLinks(d) : [],
+    // Materia de movilidad que se fusionó con la materia `id` (o null)
+    extOf: id => { for (const [k, v] of idx) if (v.subject.ext?.homologTo === id && eff.get(k) === 'merged') return { id: k, career: v.career, sem: v.sem, subject: v.subject }; return null; },
     linkOf: id => { const l = links.find(x => x.main === id || x.second === id); if (!l) return null; return { linkId: l.id, partner: idx.get(l.main === id ? l.second : l.main) }; },
     addLink: (mine, theirs) => { const { main, second } = sides(mine, theirs); update(p => ({ homologaciones: [...(p.homologaciones || []).filter(l => l.main !== main && l.second !== second), { id: uid(), main, second }] })); },
     addMany: pairs => update(p => { const m = new Set(pairs.map(x => x.main)), s = new Set(pairs.map(x => x.second)); return { homologaciones: [...(p.homologaciones || []).filter(l => !m.has(l.main) && !s.has(l.second)), ...pairs.map(x => ({ id: uid(), main: x.main, second: x.second }))] }; }),

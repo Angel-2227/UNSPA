@@ -4,7 +4,8 @@ import { PageHeader, Menu, Empty, toast } from '../ui.jsx';
 import Modal from './Modal';
 import { norm, mapPlan, uid } from '../lib/plan';
 import { semLabel } from '../lib/double';
-import { DAY_BY_INDEX, applyHorarios, groupsFor, findSubject, buildBlocks, layout, conflicts, hasConflict, shortProf, startMin, canonDay, roomKey, roomText } from '../lib/schedule';
+import { ManualModal } from './ManualSubject';
+import { DAY_BY_INDEX, applyHorarios, groupsFor, findSubject, manualLoose, buildBlocks, layout, conflicts, hasConflict, shortProf, startMin, canonDay, roomKey, roomText } from '../lib/schedule';
 
 const useNow = () => {
   const [now, setNow] = useState(new Date());
@@ -133,7 +134,7 @@ function Builder({ data, update, init, onClose }) {
   const { studyPlan: plan, subjectBank: bank = [], schedules = [], currentPeriodConfig: pc = {} } = data;
   const [name, setName] = useState(init.name), [selected, setSelected] = useState(init.selected);
   const [fS, setFS] = useState(''), [fP, setFP] = useState(''), [fH, setFH] = useState('');
-  const [exp, setExp] = useState({}), [showOther, setShowOther] = useState(false), [sync, setSync] = useState(null);
+  const [exp, setExp] = useState({}), [showOther, setShowOther] = useState(false), [sync, setSync] = useState(null), [addMan, setAddMan] = useState(false);
 
   const cur = [], other = [];
   Object.entries(plan).forEach(([n, s]) => s.subjects.forEach(sub => {
@@ -143,6 +144,7 @@ function Builder({ data, update, init, onClose }) {
     else if (s.status === 'pending') other.push({ ...sub, groups, semester: n });
   }));
 
+  const manual = manualLoose(data).map(h => ({ id: h.id, name: h.nombre, credits: 0, code: h.codigo === '—' ? '' : h.codigo, groups: h.grupos, manual: true })); // materias agregadas a mano que no están en el plan
   const gText = g => `grupo ${g.numero} ${g.profesor} ${(g.horarios || []).map(h => `${h.dia} ${h.inicio}-${h.fin}`).join(' ')}`.toLowerCase();
   const visible = s => {
     if (!s.name.toLowerCase().includes(fS.toLowerCase())) return null;
@@ -169,8 +171,8 @@ function Builder({ data, update, init, onClose }) {
           <div>
             <strong>{s.name}</strong>
             <div style={{ fontSize: '.82rem', color: 'var(--text-secondary)', marginTop: 2, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <span className={'sem-badge ' + (isOther ? 'other-sem' : 'current-sem')}>{isOther ? semLabel(data, s.semester) : `${semLabel(data, s.semester)} • Cursando`}</span>
-              <span>{s.credits} créditos</span>{s.code && <span style={{ opacity: .7 }}>{s.code}</span>}
+              <span className={'sem-badge ' + (isOther ? 'other-sem' : 'current-sem')}>{s.manual ? 'Agregada a mano' : isOther ? semLabel(data, s.semester) : `${semLabel(data, s.semester)} • Cursando`}</span>
+              {!s.manual && <span>{s.credits} créditos</span>}{s.code && <span style={{ opacity: .7 }}>{s.code}</span>}
             </div>
           </div>
           <ChevronDown className={'expand-icon' + (open ? ' expanded' : '')} />
@@ -210,7 +212,8 @@ function Builder({ data, update, init, onClose }) {
         <div className="form-group"><label className="form-label">Nombre del horario</label><input className="form-control" value={name} onChange={e => setName(e.target.value)} placeholder="Mi horario 2026-1" /></div>
         <h4 className="sec-title">Selecciona materias y grupos</h4>
         <div id="subjectSelector">
-          {!cur.length && !other.length ? <Empty compact icon={CalendarRange} title="No hay materias con horarios"><p>Carga el archivo de horarios (o usa un cronograma) al menos una vez.</p></Empty> : <>
+          {!cur.length && !other.length && !manual.length ? <Empty compact icon={CalendarRange} title="No hay materias con horarios"><p>Carga el archivo de horarios, usa un cronograma o agrega una materia a mano.</p></Empty> : <>
+            {manual.length > 0 && <><div className="sem-section-label"><Pencil />Agregadas a mano</div>{manual.map(s => <Card key={s.id} s={s} />)}</>}
             {cur.length ? <><div className="sem-section-label"><Library />Materias del semestre actual</div>{cur.map(s => <Card key={s.id} s={s} />)}</>
               : <div className="sem-section-label" style={{ opacity: .6 }}>Sin materias con horario para el semestre marcado como "Cursando"</div>}
             {other.length > 0 && <>
@@ -219,12 +222,14 @@ function Builder({ data, update, init, onClose }) {
             </>}
           </>}
         </div>
+        <button type="button" className="btn btn-secondary btn-sm man-add" onClick={() => setAddMan(true)}><Plus />Agregar materia a mano</button>
         <div className="preview-wrap"><h4 className="sec-title">Vista previa</h4><Preview data={data} selected={selected} /></div>
       </div>
       <div className="form-actions form-actions-sticky">
         <button className="btn btn-primary" onClick={save}><Save />Guardar horario</button>
         <button className="btn btn-secondary" onClick={onClose}>Cancelar</button>
       </div>
+      {addMan && <ManualModal z={1200} data={data} update={update} init={null} onClose={() => setAddMan(false)} />}
       {sync && <Modal id="syncConfirmModal" z={1200} title="Agregar materia de otro semestre" onClose={() => setSync(null)}>
         <p className="muted">Estás agregando <strong>{sync.s.name}</strong> ({semLabel(data, sync.s.semester)}) al horario actual. Esto <strong>marcará ese semestre como «Cursando»</strong> en tu malla.</p>
         <div className="note-box"><Pin />Grupo {sync.s.groups[sync.i].numero} · {sync.s.groups[sync.i].profesor}<br />{(sync.s.groups[sync.i].horarios || []).map(h => `${h.dia} ${h.inicio}-${h.fin}`).join(', ')}</div>

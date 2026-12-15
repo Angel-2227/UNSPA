@@ -62,6 +62,7 @@ export default function Bank({ data, update }) {
             <article key={s.id} className="bank-card">
               <div className="bank-top">
                 <span className={'type-badge ' + typeClass(s.type)}>{s.type}</span>
+                {s.ext && <span className="ext-badge">Movilidad{s.ext.uni ? ` · ${s.ext.uni}` : ''}</span>}
                 <span className={'pill ' + (n ? 'pill-blue' : '')}>{n ? `Sem. ${n}` : 'Sin semestre'}</span>
               </div>
               <h3>{s.name}</h3>

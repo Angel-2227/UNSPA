@@ -6,13 +6,15 @@ const r3 = v => (v === null ? null : +v.toFixed(3));
 // Contexto que recibe el asistente (mismo formato que usaba el Worker)
 export function buildContext(d) {
   const plan = d.studyPlan || {}, bank = d.subjectBank || [], g = ensureGrades(plan, d.gradesData || {}, bank);
+  const nameById = {};
+  Object.values(plan).forEach(s => (s.subjects || []).forEach(x => { nameById[x.id] = x.name; }));
   let done = 0, cur = 0;
   const nums = Object.keys(plan).sort((a, b) => a - b);
   const semesters = nums.map(n => {
     const cr = plan[n].subjects.reduce((s, x) => s + x.credits, 0);
     if (plan[n].status === 'completed') done += cr;
     if (plan[n].status === 'current') cur += cr;
-    return { number: n, status: plan[n].status, subjects: plan[n].subjects.map(s => ({ name: s.name, credits: s.credits, type: s.type, code: s.code || '', professor: s.professor || '', group: s.group || '' })) };
+    return { number: n, status: plan[n].status, subjects: plan[n].subjects.map(s => ({ name: s.name, credits: s.credits, type: s.type, code: s.code || '', professor: s.professor || '', group: s.group || '', ...(s.ext && { movilidad: { universidad: s.ext.uni || '', homologadaCon: nameById[s.ext.homologTo] || null } }) })) };
   });
   const total = d.config?.totalCredits || 1;
   const semestersSummary = nums.map(n => ({

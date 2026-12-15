@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import Papa from 'papaparse';
 import {
   Plus, Upload, Download, CalendarDays, ClipboardList, ListChecks, ChevronDown, Pencil, Trash2, Repeat2, MoveRight,
-  Hash, User, Users, Flame, TriangleAlert, CalendarClock, FileSpreadsheet, Search, Link2, CircleCheck, PlayCircle, Circle
+  Hash, User, Users, Flame, TriangleAlert, CalendarClock, FileSpreadsheet, Search, Link2, CircleCheck, PlayCircle, Circle, Globe, Merge
 } from 'lucide-react';
 import Modal from './Modal';
 import SubjectModal from './SubjectModal';
@@ -12,6 +12,7 @@ import { NextClassCard } from './NextClass';
 import { activeSchedule } from '../lib/rooms';
 import { Ring, PageHeader, Menu, Empty, toast } from '../ui.jsx';
 import { parseCSV, exportCSV, uid, typeClass, STATUS, planCredits, todayStr, norm } from '../lib/plan';
+import { ExtHomologModal } from './ExtHomolog';
 import { overallAvg, ensureGrades, gColor, moveGrade, renameGrade } from '../lib/grades';
 
 const blankSem = { subjects: [], status: 'pending' };
@@ -26,6 +27,7 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
   const [moving, setMoving] = useState(null);       // { from, idx } → selector de semestre destino
   const [q, setQ] = useState('');
   const [homol, setHomol] = useState(null);
+  const [extHomol, setExtHomol] = useState(null); // materia de movilidad que se está homologando
 
   const nums = Object.keys(plan).sort((a, b) => a - b);
   const g = useMemo(() => ensureGrades(plan, data.gradesData || {}, bank), [plan, data.gradesData, bank]);
@@ -41,6 +43,7 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
   const pend = tasks.filter(t => !t.done), today = todayStr();
   const urgent = pend.filter(t => t.priority === 1).length, overdue = pend.filter(t => t.due && t.due < today).length, dueToday = pend.filter(t => t.due === today).length;
 
+  const live = s => s.subjects.filter(x => dbl.eff.get(x.id) !== 'merged'); // las de movilidad ya homologadas cuentan como la materia con la que se fusionaron
   const patchSem = (n, p) => update({ studyPlan: { ...plan, [n]: { ...plan[n], ...p } } });
   const inPlan = name => Object.values(plan).some(s => s.subjects.some(x => norm(x.name) === norm(name)));
 
@@ -95,6 +98,8 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
     Papa.parse(f, { header: false, complete: ({ data: rows }) => {
       const { plan: np, total: t, types } = parseCSV(rows, plan, dbl.active === 'second' ? 'pending' : 'completed');
       if (!Object.keys(np).length) return toast('No se encontraron semestres en el CSV.', 'error');
+      // las materias de movilidad no vienen en el CSV del SIA: se conservan en su semestre
+      nums.forEach(n => plan[n].subjects.filter(x => x.ext && !Object.values(np).some(s => s.subjects.some(y => y.id === x.id))).forEach(x => { (np[n] ||= { subjects: [], status: plan[n].status }).subjects.push(x); }));
       if (nums.length && !confirm('Esto reemplaza tu plan actual (conserva las notas y los datos de las materias que ya existían). ¿Continuar?')) return;
       const names = new Set(bank.map(s => norm(s.name))), nb = [...bank];
       Object.values(np).forEach(s => s.subjects.forEach(x => { if (!names.has(norm(x.name))) { names.add(norm(x.name)); nb.push({ ...x, id: uid() }); } }));
@@ -182,7 +187,7 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
                   <span className="sem-ico"><SI /></span>
                   <div className="sem-title">
                     <strong>Semestre {n}</strong>
-                    <span>{s.subjects.length} materia{s.subjects.length !== 1 ? "s" : ""} · {planCredits(s)} créditos</span>
+                    <span>{live(s).length} materia{live(s).length !== 1 ? "s" : ""} · {planCredits({ subjects: live(s) })} créditos</span>
                   </div>
                   <div className="sem-controls" onClick={e => e.stopPropagation()}>
                     <select className="select-sm" aria-label="Estado del semestre" value={st} onChange={e => patchSem(n, { status: e.target.value })}>
@@ -198,11 +203,11 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
                     {!s.subjects.length ? (
                       <div className="sem-empty"><p>Este semestre aún no tiene materias.</p><button className="btn btn-primary btn-sm" onClick={() => setAddTo(n)}><Plus />Agregar materia</button></div>
                     ) : s.subjects.map((sub, i) => {
-                      const lk = dbl.linkOf(sub.id), es = dbl.eff.get(sub.id) || st;
+                      const lk = dbl.linkOf(sub.id), es = dbl.eff.get(sub.id) || st, merged = es === 'merged', ex = dbl.extOf(sub.id), tgt = merged && sub.ext?.homologTo ? dbl.idx.get(sub.ext.homologTo)?.subject : null;
                       return (
-                        <div key={sub.id} className="sub-row">
+                        <div key={sub.id} className={'sub-row' + (merged ? ' sub-row--merged' : '')}>
                           <div className="sub-main">
-                            <div className="sub-name">{sub.name}{es === 'completed' && st !== 'completed' && <span className="sub-seen">vista</span>}</div>
+                            <div className="sub-name">{sub.name}{es === 'completed' && st !== 'completed' && <span className="sub-seen">vista</span>}{sub.ext && !merged && <span className="ext-badge"><Globe />Movilidad{sub.ext.uni ? ` · ${sub.ext.uni}` : ''}</span>}</div>
                             <div className="sub-meta">
                               <span className={'type-badge ' + typeClass(sub.type)}>{sub.type}</span>
                               <span className="sub-cr">{sub.credits} cr.</span>
@@ -210,10 +215,13 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
                               {sub.professor && <span><User />{sub.professor}</span>}
                               {sub.group && <span><Users />Grupo {sub.group}</span>}
                             </div>
+                            {tgt && <div className="hm-chip"><Merge />Homologada con «{tgt.name}» · queda como {tgt.type}, {tgt.credits} cr.</div>}
+                            {ex && <div className="hm-chip"><Merge />Cursada en {ex.subject.ext.uni || 'otra universidad'} como «{ex.subject.name}»{ex.subject.code ? ` (${ex.subject.code})` : ''}</div>}
                             {lk && <div className="hm-chip"><Link2 />{lk.partner.subject.name} · {dbl.names[lk.partner.career]} (Sem. {lk.partner.sem})</div>}
                           </div>
                           <div className="sub-actions">
                             <button className="icon-btn" title="Editar" aria-label="Editar" onClick={() => setEditing({ sem: n, subject: sub })}><Pencil /></button>
+                            {sub.ext && <button className="icon-btn" title="Homologar con una materia de mi carrera" aria-label="Homologar con una materia de mi carrera" onClick={() => setExtHomol(sub)}><Merge /></button>}
                             {dbl.enabled && <button className="icon-btn" title="Homologar" aria-label="Homologar" onClick={() => setHomol(sub)}><Repeat2 /></button>}
                             <button className="icon-btn" title="Mover a otro semestre" aria-label="Mover a otro semestre" onClick={() => setMoving({ from: n, idx: i })}><MoveRight /></button>
                             <button className="icon-btn danger" title="Eliminar" aria-label="Eliminar" onClick={() => removeSubject(n, i)}><Trash2 /></button>
@@ -262,6 +270,7 @@ export default function Overview({ data, update, dbl, viewData, goTasks, goGrade
       })()}
 
       {editing && <SubjectModal subject={editing.subject} config={config} onClose={() => setEditing(null)} onSave={s => saveSubject(editing.subject, s)} />}
+      {extHomol && <ExtHomologModal data={data} update={update} dbl={dbl} subject={plan[Object.keys(plan).find(k => plan[k].subjects.some(x => x.id === extHomol.id))]?.subjects.find(x => x.id === extHomol.id) || extHomol} onClose={() => setExtHomol(null)} />}
       {homol && <HomologModal dbl={dbl} subject={homol} onClose={() => setHomol(null)} />}
       {viewSch && lastSchedule && <ScheduleViewer data={viewData || data} update={update} schedule={lastSchedule} onClose={() => setViewSch(false)} />}
     </>

@@ -11,7 +11,7 @@ const n5 = v => Math.min(5, Math.max(0, +v));
 
 export function defaultEntry(sub) {
   const n = gradeKey(sub.name);
-  if (PF.some(k => n.includes(gradeKey(k))) || sub.type === 'TRABAJO DE GRADO') return { type: 'pass_fail', passFail: null };
+  if (PF.some(k => n.includes(gradeKey(k))) || sub.type === 'TRABAJO DE GRADO' || sub.ext) return { type: 'pass_fail', passFail: null };
   return { type: 'graded', components: [
     { id: 'c1', name: 'Corte 1', weight: 33, grade: null },
     { id: 'c2', name: 'Corte 2', weight: 33, grade: null },

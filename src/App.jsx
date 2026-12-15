@@ -116,6 +116,7 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
   const eff = useMemo(() => effStatus(root), [root.studyPlan, root.doble, root.homologaciones]); // eslint-disable-line
   const data = useMemo(() => careerData(root, act), [root, act]);
   const update = useMemo(() => careerUpdate(rootUpdate, act), [rootUpdate, act]);
+  const mallaData = useMemo(() => ({ ...data, studyPlan: Object.fromEntries(Object.entries(data.studyPlan || {}).map(([k, s]) => [k, { ...s, subjects: (s.subjects || []).filter(x => eff.get(x.id) !== 'merged') }])) }), [data, eff]); // las de movilidad homologadas ya están en la materia con la que se fusionaron
   const shared = useMemo(() => mergedData(root), [root]);
   const sharedUpdate = useMemo(() => mergedUpdate(rootUpdate), [rootUpdate]);
   const dbl = makeDbl(root, rootUpdate, act, eff, setCareer);
@@ -198,7 +199,7 @@ export function Main({ user, data: root, update: rootUpdate, discard, logout }) 
             {view === 'overview' && <Overview key={act} data={data} update={update} dbl={dbl} viewData={shared} goTasks={() => go('tasks')} goGrades={() => go('grades')} goSchedule={() => go('schedule')} />}
             {view === 'subjects' && <Bank key={act} data={data} update={update} />}
             {view === 'schedule' && <Horarios data={shared} update={sharedUpdate} />}
-            {view === 'malla' && <Malla key={act} data={data} update={update} user={user} dbl={dbl} libCount={libCount} openLib={openLib} />}
+            {view === 'malla' && <Malla key={act} data={mallaData} update={update} user={user} dbl={dbl} libCount={libCount} openLib={openLib} />}
             {view === 'grades' && <Grades key={act} data={data} update={update} libCount={libCount} openLib={openLib} />}
             {view === 'library' && <LibraryView root={root} user={user} jump={libJump} />}
             {view === 'tasks' && <Tasks data={shared} update={sharedUpdate} />}

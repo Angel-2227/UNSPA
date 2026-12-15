@@ -27,3 +27,30 @@
 .hm-chip { margin-top: 8px; font-size: .74rem; color: var(--unal-blue); background: rgba(25,118,210,.08); border-radius: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
 .mgl-hm { font-size: .74rem; color: var(--unal-blue); overflow-wrap: anywhere; }
 .mgc-hm-badge { font-size: .62rem; }
+
+/* Materias de movilidad (otra universidad) */
+.ext-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: .66rem; font-weight: 700; background: rgba(123,31,162,.1); color: #7b1fa2; border-radius: 99px; padding: 1px 8px; vertical-align: middle; }
+.ext-badge svg { width: 11px; height: 11px; }
+[data-theme="dark"] .ext-badge { background: rgba(206,147,216,.16); color: #ce93d8; }
+.ext-toggle { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 10px; font-size: .86rem; cursor: pointer; }
+.ext-toggle input { margin-top: 3px; flex: none; }
+.ext-box { border: 1px dashed var(--border-color); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.sub-row--merged { opacity: .62; }
+
+/* Materias con horario agregadas a mano */
+.man-card { margin-bottom: 16px; }
+.man-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.man-card-head .card-title { margin: 0; }
+.man-list { display: grid; gap: 8px; }
+.man-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); }
+.man-item > div:first-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.man-item strong { overflow-wrap: anywhere; }
+.man-item small { color: var(--text-secondary); font-size: .76rem; overflow-wrap: anywhere; }
+.man-item-actions { display: flex; gap: 4px; flex: none; }
+.man-group { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; margin-top: 10px; display: grid; gap: 8px; }
+.man-group-head { display: flex; align-items: center; gap: 8px; }
+.man-group-head .form-control { flex: 1 1 auto; min-width: 0; } .man-group-head .man-num { flex: 0 0 70px; }
+.man-slot { display: grid; grid-template-columns: minmax(100px, 1.2fr) 100px 100px minmax(70px, 1fr) minmax(70px, 1fr) auto; gap: 6px; align-items: center; }
+.man-slot .form-control { min-width: 0; }
+.man-add { margin: 10px 0 0; }
+@media (max-width: 640px) { .man-slot { grid-template-columns: 1fr 1fr; } .man-slot select { grid-column: 1 / -1; } }

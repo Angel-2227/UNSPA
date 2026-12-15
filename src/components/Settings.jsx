@@ -16,7 +16,7 @@ export default function Settings({ data, update, user, discard, dbl, theme, togg
   const stats = useMemo(() => {
     const st = Object.fromEntries(types.map(t => [t, { credits: 0, count: 0, doneCredits: 0, doneCount: 0 }]));
     Object.values(plan).forEach(s => s.subjects.forEach(x => {
-      const e = st[x.type]; if (!e) return;
+      const e = st[x.type]; if (!e || dbl.eff.get(x.id) === 'merged') return;
       e.credits += x.credits; e.count++;
       if ((dbl.eff.get(x.id) || s.status) === 'completed') { e.doneCredits += x.credits; e.doneCount++; }
     }));
@@ -25,7 +25,7 @@ export default function Settings({ data, update, user, discard, dbl, theme, togg
 
   const rows = t => {
     const r = [];
-    Object.entries(plan).forEach(([n, s]) => s.subjects.forEach(x => x.type === t && r.push({ ...x, semester: n, status: dbl.eff.get(x.id) || s.status })));
+    Object.entries(plan).forEach(([n, s]) => s.subjects.forEach(x => x.type === t && dbl.eff.get(x.id) !== 'merged' && r.push({ ...x, semester: n, status: dbl.eff.get(x.id) || s.status })));
     bank.forEach(b => b.type === t && !Object.values(plan).some(s => s.subjects.some(x => x.name === b.name)) && r.push({ ...b, semester: 'No asignado', status: 'available' }));
     return r;
   };

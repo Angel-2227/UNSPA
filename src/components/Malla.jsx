@@ -73,6 +73,7 @@ function Generated({ data, update, dbl, mode, zoom, setZoom, scroller, fitRef, l
                     <div className="mgl-card-name">{(dbl.eff.get(sb.id) || sem.status) === 'completed' ? <CircleCheck className="mgc-st" /> : (dbl.eff.get(sb.id) || sem.status) === 'current' ? <PlayCircle className="mgc-st" /> : null}{sb.name}</div>
                     <div className="mgl-card-foot"><span className="mgc-cr-badge">{sb.credits} cr</span><span className="mgl-type">{sb.type}</span></div>
                     <LibPill n={libCount(sb.id)} onGo={() => openLib(n, sb.id)} />
+                    {(() => { const ex = dbl.extOf(sb.id); return ex && <div className="mgl-hm"><Repeat2 />Cursada en {ex.subject.ext.uni || 'otra universidad'}</div>; })()}
                     {(() => { const lk = dbl.linkOf(sb.id); return lk && <div className="mgl-hm"><Repeat2 />{lk.partner.subject.name} · {dbl.names[lk.partner.career]}</div>; })()}
                     {(pre[sb.id] || []).length > 0 && <div className="mgl-pre"><Pin />{(pre[sb.id] || []).map(nameOf).join(', ')}</div>}
                   </div>);
