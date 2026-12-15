@@ -1,28 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Upload, Plus, Pencil, Archive, ArchiveRestore, Eye, Trash2, FolderOpen, Folder, CalendarDays, Search, User, ChevronDown, ChevronRight, TriangleAlert, Check, Save, Clock, Library, Pin, CalendarRange, Settings2, MapPin } from 'lucide-react';
 import { PageHeader, Menu, Empty, toast } from '../ui.jsx';
 import Modal from './Modal';
 import { norm, mapPlan, uid } from '../lib/plan';
 import { semLabel } from '../lib/double';
 import { ManualModal } from './ManualSubject';
-import { DAY_BY_INDEX, applyHorarios, groupsFor, findSubject, manualLoose, buildBlocks, layout, conflicts, hasConflict, shortProf, startMin, canonDay, roomKey, roomText } from '../lib/schedule';
+import WeekGrid, { useNow } from './WeekGrid';
+import { DAY_BY_INDEX, applyHorarios, groupsFor, findSubject, manualLoose, buildBlocks, conflicts, roomKey, roomText } from '../lib/schedule';
 
-const useNow = () => {
-  const [now, setNow] = useState(new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
-  return now;
-};
 const nowText = now => `${DAY_BY_INDEX[now.getDay()]}, ${now.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })} - ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
-const isNowIn = (b, now) => canonDay(DAY_BY_INDEX[now.getDay()]) === b.dia && now.getHours() * 60 + now.getMinutes() >= startMin(b.inicio) && now.getHours() * 60 + now.getMinutes() < startMin(b.fin);
 
 // ── Visor del horario guardado: solo los días con clase y solo las horas donde hay clase ──
 export function ScheduleViewer({ data, schedule, onClose, update }) {
   const now = useNow(), [editRooms, setEditRooms] = useState(false);
   const blocks = useMemo(() => buildBlocks(data, schedule.subjects, schedule.rooms), [data, schedule]);
   const missing = blocks.filter(b => !roomText(b)).length;
-  const { days, hours } = layout(blocks);
-  const today = canonDay(DAY_BY_INDEX[now.getDay()]);
-  const base = hours[0];
   return (
     <Modal id="currentScheduleModal" title={schedule.name} subtitle={nowText(now)} onClose={onClose} wide={1200}>
       <div id="currentScheduleContent">
@@ -31,27 +23,7 @@ export function ScheduleViewer({ data, schedule, onClose, update }) {
             <button className="btn btn-secondary btn-sm" onClick={() => setEditRooms(true)}><MapPin />Editar salones</button>
             {missing > 0 && <span className="muted">{missing} clase{missing !== 1 ? 's' : ''} sin salón</span>}
           </div>)}
-        <div className="schedule-grid-wrapper">
-          <div className="schedule-grid-viewer" style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(90px, 1fr))`, minWidth: 56 + days.length * 90 }}>
-            <div className="schedule-cell-viewer header scv-corner" style={{ gridRow: 1, gridColumn: 1 }} />
-            {days.map((d, c) => (
-              <div key={d} className="schedule-cell-viewer header" style={{ gridRow: 1, gridColumn: c + 2 }}>
-                {d}
-                {d === today && <span className="current-day-indicator">HOY</span>}
-              </div>))}
-            {hours.map((h, r) => (
-              <div key={'t' + h} className={'schedule-cell-viewer time' + (h === now.getHours() ? ' current-time' : '')} style={{ gridRow: r + 2, gridColumn: 1 }}>{h}:00</div>))}
-            {hours.flatMap((h, r) => days.map((d, c) => <div key={d + h} className="schedule-cell-viewer" style={{ gridRow: r + 2, gridColumn: c + 2 }} />))}
-            {blocks.map((b, i) => (
-              <div key={i} className={'schedule-cell-viewer class-block' + (isNowIn(b, now) ? ' current-class' : '')}
-                style={{ gridRow: `${b.sH - base + 2} / span ${b.eH - b.sH}`, gridColumn: days.indexOf(b.dia) + 2, '--class-color': b.color }}>
-                <div className="class-block-name">{b.subject.name}</div>
-                <div className="class-block-info">G{b.grupo.numero} · {b.inicio}–{b.fin}</div>
-                {roomText(b) && <div className="class-block-room">{roomText(b)}</div>}
-                <div className="class-block-prof">{shortProf(b.grupo.profesor)}</div>
-              </div>))}
-          </div>
-        </div>
+        <div className="schedule-grid-wrapper"><WeekGrid blocks={blocks} now={now} /></div>
         {!blocks.length && <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 20 }}>Este horario no tiene clases con horario disponible (¿cargaste el archivo de horarios?).</p>}
       </div>
       {editRooms && <RoomsModal data={data} schedule={schedule} blocks={blocks} update={update} onClose={() => setEditRooms(false)} />}
@@ -107,23 +79,11 @@ function RoomsModal({ data, schedule, blocks, update, onClose }) {
 function Preview({ data, selected }) {
   const now = useNow();
   const blocks = useMemo(() => buildBlocks(data, selected), [data, selected]);
-  const { days, hours } = layout(blocks), bad = useMemo(() => conflicts(blocks), [blocks]);
-  const today = canonDay(DAY_BY_INDEX[now.getDay()]), base = hours[0];
+  const bad = useMemo(() => conflicts(blocks), [blocks]);
   return (
     <div>
       {bad.size > 0 && <div className="conflict-warning"><TriangleAlert />Hay conflictos de horario entre las materias seleccionadas</div>}
-      <div className="schedule-preview-grid" style={{ gridTemplateColumns: `56px repeat(${days.length}, 1fr)` }}>
-        <div className="spg-cell spg-corner" style={{ gridRow: 1, gridColumn: 1 }} />
-        {days.map((d, c) => <div key={d} className={'spg-cell spg-header' + (d === today ? ' spg-today' : '')} style={{ gridRow: 1, gridColumn: c + 2 }}>{days.length <= 3 ? d : d.substring(0, 3)}</div>)}
-        {hours.map((h, r) => <div key={'t' + h} className={'spg-cell spg-time' + (h === now.getHours() ? ' spg-now' : '')} style={{ gridRow: r + 2, gridColumn: 1 }}>{h}:00</div>)}
-        {hours.flatMap((h, r) => days.map((d, c) => <div key={d + h} className={'spg-cell spg-slot' + (bad.has(d + '-' + h) ? ' spg-conflict' : '')} style={{ gridRow: r + 2, gridColumn: c + 2 }} />))}
-        {blocks.map((b, i) => (
-          <div key={i} className={'spg-cell spg-class' + (isNowIn(b, now) ? ' spg-current-class' : '')}
-            style={{ gridRow: `${b.sH - base + 2} / span ${b.eH - b.sH}`, gridColumn: days.indexOf(b.dia) + 2, '--class-color': b.color, boxShadow: hasConflict(b, bad) ? 'inset 0 0 0 2px #c62828' : undefined }}>
-            <div className="spg-class-name">{b.subject.name}</div>
-            <div className="spg-class-meta">G{b.grupo.numero} · {b.inicio}-{b.fin}</div>
-          </div>))}
-      </div>
+      <WeekGrid blocks={blocks} now={now} bad={bad} compact />
       {!blocks.length && <p className="spg-hint">Selecciona un grupo de una materia para ver la previsualización</p>}
     </div>
   );

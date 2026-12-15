@@ -15,7 +15,7 @@ import { db } from '../firebase';
 import { getFolder, findFolderByKey, createFolder, uploadFile, downloadBlob, trashFile, renameFile, patchProps } from './drive';
 import { norm } from './plan';
 import { careerData } from './double';
-import { ensureGrades, entryOf, subjectAvg, has_ } from './grades';
+import { ensureGrades, effEntry, subjectAvg, has_ } from './grades';
 import { makeThumbs, isSmallWebImage } from './previews';
 import { getLinkPreview } from './linkPreview';
 
@@ -169,7 +169,7 @@ export function gradeOf(root, work) {
   }
   if (!found) return { state: 'missing', name: work.subjectName };
   const g = ensureGrades(plan, cd.gradesData || {}, cd.subjectBank || []);
-  const e = entryOf(g, found.sem, found.subject);
+  const e = effEntry(plan, g, found.sem, found.subject).entry;
   if (!e) return { state: 'subject', name: found.subject.name, avg: null, partial: false };
   if (e.type === 'pass_fail') return { state: 'pf', name: found.subject.name, status: e.passFail || null };
   const avg = subjectAvg(e), partial = (e.components || []).some(c => !has_(c)), base = { name: found.subject.name, avg, partial };
@@ -211,7 +211,7 @@ export function cortesOf(root, career, sem, subject) {
   if (!subject) return [];
   const cd = careerData(root, career);
   const g = ensureGrades(cd.studyPlan || {}, cd.gradesData || {}, cd.subjectBank || []);
-  const e = entryOf(g, sem, subject);
+  const e = effEntry(cd.studyPlan || {}, g, sem, subject).entry;
   if (!e || e.type === 'pass_fail') return [];
   return (e.components || []).map(c => ({ id: c.id, name: c.name, weight: c.weight }));
 }

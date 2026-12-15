@@ -67,3 +67,12 @@
   .gn-totals-row > span:nth-child(5) { display: none; }
   .gn-totals-row > .gn-totals-weight { justify-content: flex-start; }
 }
+
+/* Movilidad fusionada: materia inactiva (sus notas viven en la materia homologada) */
+.gn-card--merged { opacity: .6; border-style: dashed; }
+.gn-card--merged .gn-card-top { align-items: center; gap: 10px; }
+.gn-card--merged .gn-sub-meta { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+.gn-card--merged .gn-sub-meta svg, .gn-via svg { width: 12px; height: 12px; flex-shrink: 0; }
+.gn-merged-tag { font-size: .66rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 9px; border-radius: 99px; background: rgba(144,164,174,.22); color: var(--text-secondary); white-space: nowrap; }
+.gn-via { display: flex; align-items: center; gap: 5px; color: #7b1fa2; }
+[data-theme="dark"] .gn-via { color: #ce93d8; }

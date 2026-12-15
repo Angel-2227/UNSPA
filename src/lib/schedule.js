@@ -62,7 +62,8 @@ export function buildBlocks(data, selection, rooms) {
     (grupo.horarios || []).forEach(h => {
       const dia = canonDay(h.dia);
       if (!dia) return;
-      blocks.push({ id, subject, grupo, dia, inicio: h.inicio, fin: h.fin, ...roomOf(rooms, id, dia, h), sH: startHour(h.inicio), eH: Math.max(endHour(h.fin), startHour(h.inicio) + 1), color: COLORS[i % COLORS.length] });
+      const sm = startMin(h.inicio), em = startMin(h.fin) > sm ? startMin(h.fin) : sm + 60; // s/e en minutos: la clase se dibuja a su hora exacta
+      blocks.push({ id, subject, grupo, dia, inicio: h.inicio, fin: h.fin, ...roomOf(rooms, id, dia, h), s: sm, e: em, sH: startHour(h.inicio), eH: Math.max(endHour(h.fin), startHour(h.inicio) + 1), color: COLORS[i % COLORS.length] });
     });
   });
   return blocks;
@@ -76,12 +77,13 @@ export function layout(blocks) {
   return { days: DAYS.filter(d => used.has(d)), hours: Array.from({ length: max - min }, (_, i) => min + i) };
 }
 
+// Bloques que se pisan (mismo día, minutos que se cruzan, materias distintas). 11:30–13:00 y 13:00–14:00 NO chocan.
 export function conflicts(blocks) {
-  const seen = {}, bad = new Set();
-  blocks.forEach(b => { for (let h = b.sH; h < b.eH; h++) { const k = b.dia + '-' + h; if (seen[k] && seen[k] !== b.id) bad.add(k); seen[k] = seen[k] || b.id; } });
+  const bad = new Set();
+  blocks.forEach((a, i) => blocks.forEach((b, j) => { if (j > i && a.dia === b.dia && a.id !== b.id && a.s < b.e && b.s < a.e) { bad.add(a); bad.add(b); } }));
   return bad;
 }
-export const hasConflict = (b, bad) => { for (let h = b.sH; h < b.eH; h++) if (bad.has(b.dia + '-' + h)) return true; return false; };
+export const hasConflict = (b, bad) => bad.has(b);
 export const shortProf = n => { if (!n) return ''; const p = n.trim().split(' '); return p.length <= 2 ? n : `${p[0]} ${p[p.length - 1]}`; };
 
 // Carga una lista de materias con horarios (formato del JSON de horarios / de la página de cronogramas)

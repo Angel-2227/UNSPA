@@ -1,4 +1,4 @@
-import { ensureGrades, subjectAvg, semAvg, overallAvg, entryOf } from './grades';
+import { ensureGrades, subjectAvg, semAvg, overallAvg, effEntry, mergeInfo } from './grades';
 import { groupsFor, buildBlocks, DAYS, startMin, roomText } from './schedule';
 import { mergedData, careerData, effStatus, indexSubjects, validLinks, careerName, summary } from './double';
 const r3 = v => (v === null ? null : +v.toFixed(3));
@@ -17,10 +17,12 @@ export function buildContext(d) {
     return { number: n, status: plan[n].status, subjects: plan[n].subjects.map(s => ({ name: s.name, credits: s.credits, type: s.type, code: s.code || '', professor: s.professor || '', group: s.group || '', ...(s.ext && { movilidad: { universidad: s.ext.uni || '', homologadaCon: nameById[s.ext.homologTo] || null } }) })) };
   });
   const total = d.config?.totalCredits || 1;
+  const mi = mergeInfo(plan);
   const semestersSummary = nums.map(n => ({
     semester: n, status: plan[n].status, semesterAverage: r3(semAvg(plan, g, n)),
     subjects: plan[n].subjects.map(s => {
-      const e = entryOf(g, n, s);
+      const r = effEntry(plan, g, n, s, mi), e = r.entry;
+      if (r.merged) return { name: s.name, credits: s.credits, type: 'movilidad_fusionada', fusionadaCon: r.target.name };
       if (e.type === 'pass_fail') return { name: s.name, credits: s.credits, type: 'pass_fail', status: e.passFail || 'sin registrar' };
       const a = subjectAvg(e);
       return { name: s.name, credits: s.credits, type: 'graded', average: r3(a), approved: a === null ? null : a >= 3,
